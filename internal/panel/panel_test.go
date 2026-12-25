@@ -258,6 +258,11 @@ func TestFromNothingToARecipe(t *testing.T) {
 	w.enter()
 	_, page := w.get("/")
 	w.has(page, "Three steps to start")
+	_, page = w.get("/connections")
+	w.has(page, `href="/connect"`)
+	_, page = w.get("/connect")
+	w.has(page, `href="/connect/ghost"`)
+	w.has(page, `href="/connect/telegram"`)
 	status, page := w.post("/connect/ghost", "name", "blog", "address", w.remote.URL, "secret", "ffffffffffffffffffffffffff")
 	w.has(page, "nothing was saved: Ghost: Unknown Content API Key")
 	if status != http.StatusUnprocessableEntity {
@@ -360,7 +365,7 @@ func TestSpanish(t *testing.T) {
 	w.connect()
 	_, page := w.post("/language", "lang", "es")
 	w.has(page, `<html lang="es">`)
-	for path, part := range map[string]string{"/": "En espera de salir", "/recipes": "Receta nueva", "/recipes/1": "Así se verá", "/connections": "Añadir un blog de Ghost", "/history": "Historial", "/connect/telegram": "Token del bot"} {
+	for path, part := range map[string]string{"/": "En espera de salir", "/recipes": "Receta nueva", "/recipes/1": "Así se verá", "/connections": "Añadir conexión", "/connect": "Dónde se publica.", "/history": "Historial", "/connect/telegram": "Token del bot"} {
 		_, page := w.get(path)
 		w.has(page, part)
 		if strings.Contains(page, "%!") {

@@ -78,6 +78,7 @@ func New(s *service.Service, log *slog.Logger, version string) http.Handler {
 		"POST /recipes/{id}/{do}":       p.recipeDo,
 		"POST /preview":                 p.preview,
 		"GET /connections":              p.connections,
+		"GET /connect":                  p.connect,
 		"GET /connect/{kind}":           p.connectionNew,
 		"POST /connect/{kind}":          p.connectionAdd,
 		"GET /connections/{id}/secret":  p.connectionSecret,

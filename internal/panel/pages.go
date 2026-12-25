@@ -405,6 +405,32 @@ func (p *panel) connections(r *request) error {
 	return p.render(r, http.StatusOK, "connections", "connections", rows)
 }
 
+// kinds is what can be connected. A new source or network only adds a line here.
+type kind struct {
+	ID   string
+	Name string
+	Hint text.Message
+}
+
+type kindGroup struct {
+	Title text.Message
+	Hint  text.Message
+	Kinds []kind
+}
+
+var kinds = []kindGroup{
+	{text.New("Sources"), text.New("Where the new posts come from."), []kind{
+		{service.Ghost, "Ghost", text.New("The posts of a blog, through its Content API")},
+	}},
+	{text.New("Targets"), text.New("Where they are published."), []kind{
+		{service.Telegram, "Telegram", text.New("A channel, a group or a private chat, with a bot")},
+	}},
+}
+
+func (p *panel) connect(r *request) error {
+	return p.render(r, http.StatusOK, "connect", "connections", kinds)
+}
+
 type connectionPage struct {
 	Kind     string
 	Name     string

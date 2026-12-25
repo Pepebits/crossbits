@@ -14,7 +14,7 @@
   --bad-bg: #ffe3df; --bad: #7a0010; --bad-edge: #f2aaa2; --danger: #bb0018;
   --off-bg: #ecebea; --off: #474443; --off-edge: #d3cfcd;
   --link: #0b5cad; --chat: #dfe9dc;
-  --focus: #1c1b1b; --halo: #fdd400;
+  --focus: #1c1b1b; --halo: #fdd400; --chevron: url("chevron.svg");
   --side: #1c1b1b; --side-text: #fcf9f8; --side-muted: #cfcaca; --side-line: #3a3737; --side-hover: #292727; --side-open: #343131; --side-danger: #ff8f85;
   --head: "Hanken Grotesk", system-ui, sans-serif; --body: "Inter", system-ui, sans-serif; --mono: ui-monospace, "SFMono-Regular", Menlo, monospace;
   --pad: clamp(1rem, 3vw, 1.75rem); --gutter: max(var(--pad), calc((100% - 72rem) / 2));
@@ -29,7 +29,7 @@
     --bad-bg: #3a1014; --bad: #ffb3ad; --bad-edge: #6e2229; --danger: #ff9a90;
     --off-bg: #2c2929; --off: #d6d0ce; --off-edge: #4a4545;
     --link: #8fc1f5; --chat: #1b241d;
-    --focus: #f2eeec; --halo: #000000;
+    --focus: #f2eeec; --halo: #000000; --chevron: url("chevron-dark.svg");
     --side: #0e0d0d; --side-text: #ece8e6; --side-muted: #b3adab; --side-line: #2c2929; --side-hover: #1c1a1a; --side-open: #262323;
   }
 }
@@ -89,6 +89,7 @@ main { flex: 1; }
 .list > li:first-child { border-top: 0; padding-top: 0; } .list > li:last-child { padding-bottom: 0; }
 .what { flex: 1 1 20rem; min-width: 0; }
 .notices > li { display: block; } .notices .muted { font-size: 0.85rem; }
+.choice { gap: 4px; text-decoration: none; } .choice strong { font: 700 1.2rem/1.2 var(--head); text-decoration: underline; text-underline-offset: 4px; } .choice:hover { background: var(--sunken); border-color: var(--field); }
 .steps, .help { padding-left: 1.4rem; display: grid; gap: 8px; }
 .flow { display: flex; flex-wrap: wrap; gap: 8px; font-weight: 600; }
 dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 16px; } dt { color: var(--muted); } dd { overflow-wrap: anywhere; }
@@ -114,7 +115,9 @@ dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 16px; }
 .field label, legend, summary { font-weight: 700; }
 input:not([type="checkbox"], [type="radio"]), select, textarea { width: 100%; min-height: 44px; padding: 9px 12px; border: 1px solid var(--field); border-radius: 12px; background: var(--card); color: var(--text); font: 400 1rem/1.5 var(--body); }
 textarea { font-family: var(--mono); font-size: 0.9rem; resize: vertical; }
-input[readonly] { background: var(--sunken); }
+/* A select looks like any other field: without the shape and the arrow of each system. */
+select { appearance: none; padding-right: 44px; background: var(--card) var(--chevron) right 14px center / 18px no-repeat; text-overflow: ellipsis; cursor: pointer; }
+.fixed { display: grid; gap: 2px; } .fixed strong { font-weight: 700; }
 .short input { max-width: 10rem; }
 fieldset { min-width: 0; margin: 0; padding: 0; border: 0; display: grid; gap: 12px; } legend { padding: 0; margin-bottom: 8px; }
 .check { display: flex; align-items: center; gap: 10px; min-height: 32px; } .check input { width: 20px; height: 20px; flex: none; margin: 0; }

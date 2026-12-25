@@ -1,5 +1,5 @@
 {{define "title"}}{{t "Connections"}}{{end}}
-{{define "actions"}}<div class="row"><a class="button primary" href="/connect/ghost">{{t "Add a Ghost blog"}}</a><a class="button primary" href="/connect/telegram">{{t "Add a Telegram channel"}}</a></div>{{end}}
+{{define "actions"}}<a class="button primary" href="/connect">{{t "Add a connection"}}</a>{{end}}
 {{define "content"}}
 <p class="muted">{{t "Credentials are saved encrypted. The panel only shows their last 4 characters."}}</p>
 {{if .Data}}<ul class="cards">{{range .Data}}

@@ -15,7 +15,7 @@
 {{end}}
   <div class="field"><label for="secret">{{if eq .Kind "ghost"}}Content API key{{else}}{{t "Token of the bot"}}{{end}}</label><input id="secret" name="secret" type="password" required autocomplete="new-password" spellcheck="false"></div>
   <p class="hint">{{t "It is tested before it is saved, without publishing anything."}}</p>
-  <div class="row"><button class="button primary">{{t "Test and save"}}</button><a class="button" href="/connections">{{t "Go back"}}</a></div>
+  <div class="row"><button class="button primary">{{t "Test and save"}}</button><a class="button" href="{{if .Existing}}/connections{{else}}/connect{{end}}">{{t "Go back"}}</a></div>
 </form>
 {{end}}
 {{end}}

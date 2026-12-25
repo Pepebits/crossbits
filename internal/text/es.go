@@ -161,11 +161,17 @@ var spanish = map[string]string{
 	"The recipe %s was removed.": "La receta %s se ha eliminado.", "The recipe is paused": "La receta está en pausa",
 	"The recipe is paused.": "La receta está en pausa.", "The recipe works again.": "La receta funciona otra vez.",
 	"There are no recipes yet.": "Aún no hay recetas.", "This is how it looks": "Así se verá", "What is new on": "Lo nuevo de",
-	"With any of these tags": "Con alguna de estas etiquetas", "With this filter, this post would not go out.": "Con este filtro, este post no saldría.",
+	"To read another source, make another recipe.": "Para leer otra fuente, crea otra receta.",
+	"With any of these tags":                       "Con alguna de estas etiquetas", "With this filter, this post would not go out.": "Con este filtro, este post no saldría.",
 	"Write slugs, separated by commas. Changing this only counts for what is published from now on.": "Escribe los slugs separados por comas. Un cambio aquí solo cuenta para lo que se publique desde ahora.",
 	"You can use": "Puedes usar", "and the HTML of Telegram, such as <b> and <i>.": "y el HTML de Telegram, como <b> e <i>.",
 
 	// Connections.
+	"A channel, a group or a private chat, with a bot": "Un canal, un grupo o un chat privado, con un bot",
+	"Add a connection": "Añadir conexión",
+	"Sources":          "Fuentes", "Targets": "Destinos",
+	"The posts of a blog, through its Content API": "Los posts de un blog, con su Content API",
+	"Where the new posts come from.":               "De dónde sale lo nuevo.", "Where they are published.": "Dónde se publica.",
 	"%s was removed. Its credential is still valid: revoke it where you made it.": "%s se ha eliminado. Su credencial sigue siendo válida: anúlala donde la creaste.",
 	"A private one has a number such as -1001234567890":                           "Uno privado tiene un número como -1001234567890",
 	"Add a Ghost blog": "Añadir un blog de Ghost", "Add a Telegram channel": "Añadir un canal de Telegram",

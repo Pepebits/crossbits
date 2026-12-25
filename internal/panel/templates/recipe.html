@@ -9,8 +9,9 @@
 <div class="columns">
 <form method="post" class="card form" id="recipe" data-preview="/preview">
   <div class="field"><label for="name">{{t "Name"}}</label><input id="name" name="name" value="{{.Data.Form.Name}}" required maxlength="40" pattern="[a-z0-9][a-z0-9_\-]*" autocomplete="off" aria-describedby="name-hint"><p class="hint" id="name-hint">{{t "Lower case letters, numbers, - and _"}}</p></div>
-  <div class="field"><label for="from">{{t "What is new on"}}</label>
-  {{if $recipe}}<input id="from" name="from" value="{{.Data.Form.From}}" readonly>{{else}}<select id="from" name="from">{{range .Data.Sources}}<option value="{{.Name}}"{{if eq .Name $.Data.Form.From}} selected{{end}}>{{.Name}} · {{.Address}}</option>{{end}}</select>{{end}}</div>
+  {{if $recipe}}<div class="fixed"><strong>{{t "What is new on"}}</strong><input type="hidden" name="from" value="{{.Data.Form.From}}">
+  {{range .Data.Sources}}{{if eq .Name $.Data.Form.From}}<span>{{.Name}} <span class="muted">{{.Address}}</span></span>{{end}}{{end}}<p class="hint">{{t "To read another source, make another recipe."}}</p></div>
+  {{else}}<div class="field"><label for="from">{{t "What is new on"}}</label><select id="from" name="from">{{range .Data.Sources}}<option value="{{.Name}}"{{if eq .Name $.Data.Form.From}} selected{{end}}>{{.Name}} · {{.Address}}</option>{{end}}</select></div>{{end}}
   <fieldset><legend>{{t "Goes to"}}</legend>
   {{range $i, $t := .Data.Targets}}<div class="target"><label class="check"><input type="checkbox" name="to" value="{{.Name}}"{{if .Chosen}} checked{{end}}> <span>{{.Name}} <span class="muted">{{.Address}}</span></span></label>
   <div class="field"><label for="template-{{$i}}">{{t "Text for %s" .Name}}</label><textarea id="template-{{$i}}" name="template:{{.Name}}" rows="4" spellcheck="false">{{"\n"}}{{.Template}}</textarea></div></div>{{end}}
