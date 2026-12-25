@@ -6,7 +6,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -16,11 +15,13 @@ import (
 	"sync/atomic"
 	"syscall"
 	"time"
+
+	"github.com/Pepebits/crossbits/internal/text"
 )
 
 var (
-	ErrPrivateAddress = errors.New("the address is private or reserved")
-	ErrTooLarge       = errors.New("the response is too large")
+	ErrPrivateAddress = text.Errorf("the address is private or reserved")
+	ErrTooLarge       = text.Errorf("the response is too large")
 )
 
 type Options struct {
@@ -58,8 +59,26 @@ type Error struct {
 	Err  error
 }
 
-func (e *Error) Error() string { return fmt.Sprintf("%s: %v", e.Host, e.Err) }
+func (e *Error) Error() string { return e.Host + ": " + e.Err.Error() }
 func (e *Error) Unwrap() error { return e.Err }
+
+// Message is the error for a person: the usual failures of a network in plain words.
+func (e *Error) Message() text.Message {
+	var timeout interface{ Timeout() bool }
+	var known *text.Error
+	var dial *net.OpError
+	switch {
+	case errors.As(e.Err, &known):
+		return text.New("%s: %s", e.Host, known)
+	case errors.As(e.Err, &timeout) && timeout.Timeout():
+		return text.New("%s: %s", e.Host, text.New("it did not answer in time"))
+	case e.Sent:
+		return text.New("%s: %s", e.Host, text.New("the connection was cut"))
+	case errors.As(e.Err, &dial):
+		return text.New("%s: %s", e.Host, text.New("it could not be reached"))
+	}
+	return text.Plain(e.Error())
+}
 
 func New(o Options) *Client {
 	if o.Timeout == 0 {
@@ -97,10 +116,10 @@ func New(o Options) *Client {
 func (c *Client) Do(ctx context.Context, r Request) (*Response, error) {
 	u, err := url.Parse(r.URL)
 	if err != nil || u.Host == "" {
-		return nil, &Error{Host: "request", Err: errors.New("invalid URL")}
+		return nil, &Error{Host: "request", Err: text.Errorf("invalid URL")}
 	}
 	if u.Scheme != "https" && !(c.allowLocal && u.Scheme == "http") {
-		return nil, &Error{Host: u.Hostname(), Err: errors.New("only https is allowed")}
+		return nil, &Error{Host: u.Hostname(), Err: text.Errorf("only https is allowed")}
 	}
 
 	var connected atomic.Bool
@@ -118,7 +137,7 @@ func (c *Client) Do(ctx context.Context, r Request) (*Response, error) {
 
 	req, err := http.NewRequestWithContext(ctx, r.Method, u.String(), bytes.NewReader(r.Body))
 	if err != nil {
-		return nil, &Error{Host: u.Hostname(), Err: errors.New("invalid request")}
+		return nil, &Error{Host: u.Hostname(), Err: text.Errorf("invalid request")}
 	}
 	req.Header.Set("User-Agent", c.userAgent)
 	for k, v := range r.Header {

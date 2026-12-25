@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"html"
 	"net/http"
 	"regexp"
@@ -15,6 +14,7 @@ import (
 	"github.com/Pepebits/crossbits/internal/recipe"
 	"github.com/Pepebits/crossbits/internal/safehttp"
 	"github.com/Pepebits/crossbits/internal/source"
+	"github.com/Pepebits/crossbits/internal/text"
 	"github.com/Pepebits/crossbits/internal/vault"
 )
 
@@ -38,14 +38,14 @@ func NewTelegram(client *safehttp.Client, api, chat string) *Telegram {
 
 func ValidTelegramToken(token vault.Secret) error {
 	if !telegramToken.MatchString(token.Reveal()) {
-		return errors.New("that does not look like a bot token from @BotFather (123456789:AA…)")
+		return text.Errorf("that does not look like a bot token from @BotFather (123456789:AA…)")
 	}
 	return nil
 }
 
 func ValidTelegramChat(chat string) error {
 	if !telegramChat.MatchString(chat) {
-		return errors.New("the chat must be @channel or a numeric id such as -1001234567890")
+		return text.Errorf("the chat must be @channel or a numeric id such as -1001234567890")
 	}
 	return nil
 }
@@ -55,8 +55,20 @@ func (t *Telegram) Limits() Limits { return Limits{MaxChars: 4096, PerDay: 20} }
 func (t *Telegram) DefaultTemplate() recipe.Template { return "<b>{title}</b>\n\n{url}" }
 
 func (t *Telegram) Render(item source.Item, tpl recipe.Template) (Post, error) {
-	text, err := tpl.Render(item, t.Limits().MaxChars, html.EscapeString)
-	return Post{Text: text, Link: item.URL}, err
+	out, err := tpl.Render(item, t.Limits().MaxChars, html.EscapeString)
+	if err != nil {
+		return Post{}, err
+	}
+	_, err = telegramHTML(out)
+	return Post{Text: out, Link: item.URL}, err
+}
+
+func (t *Telegram) Preview(post Post) string {
+	out, err := telegramHTML(post.Text)
+	if err != nil {
+		return html.EscapeString(post.Text)
+	}
+	return out
 }
 
 type telegramReply struct {
@@ -91,15 +103,15 @@ func (t *Telegram) call(ctx context.Context, token vault.Secret, method string, 
 	}
 	var reply telegramReply
 	if err := json.Unmarshal(res.Body, &reply); err != nil {
-		return &Error{Outcome: Doubtful, Err: fmt.Errorf("Telegram answered %d without valid JSON", res.Status)}
+		return &Error{Outcome: Doubtful, Err: text.Errorf("Telegram answered %s without valid JSON", res.Status)}
 	}
 	if res.Status == http.StatusOK && reply.OK {
 		if err := json.Unmarshal(reply.Result, result); err != nil {
-			return &Error{Outcome: Doubtful, Err: errors.New("Telegram accepted it but its answer was not understood")}
+			return &Error{Outcome: Doubtful, Err: text.Errorf("Telegram accepted it but its answer was not understood")}
 		}
 		return nil
 	}
-	e := &Error{Outcome: Doubtful, Err: fmt.Errorf("Telegram answered %d: %s", res.Status, reply.Description)}
+	e := &Error{Outcome: Doubtful, Err: text.Errorf("Telegram answered %s: %s", res.Status, reply.Description)}
 	switch {
 	case res.Status == http.StatusTooManyRequests:
 		e.Outcome, e.After = Retry, time.Duration(reply.Parameters.RetryAfter)*time.Second
@@ -137,32 +149,31 @@ func (t *Telegram) Publish(ctx context.Context, cred vault.Secret, post Post) (R
 	return r, nil
 }
 
-func (t *Telegram) Check(ctx context.Context, cred vault.Secret) (string, error) {
+func (t *Telegram) Check(ctx context.Context, cred vault.Secret) (text.Message, error) {
 	var me struct {
 		ID       int64  `json:"id"`
 		Username string `json:"username"`
 	}
 	if err := t.call(ctx, cred, "getMe", map[string]any{}, &me); err != nil {
-		return "", err
+		return text.Message{}, err
 	}
 	var chat struct {
 		Type  string `json:"type"`
 		Title string `json:"title"`
 	}
 	if err := t.call(ctx, cred, "getChat", map[string]any{"chat_id": t.chat}, &chat); err != nil {
-		return "", fmt.Errorf("@%s cannot see the chat %s: %w", me.Username, t.chat, err)
+		return text.Message{}, text.Errorf("@%s cannot see the chat %s: %s", me.Username, t.chat, err)
 	}
 	if chat.Type != "channel" {
-		return fmt.Sprintf("@%s can write in %s (%s)", me.Username, t.chat, chat.Type), nil
+		return text.New("@%s can write in %s (%s)", me.Username, t.chat, chat.Type), nil
 	}
 	var member map[string]any
 	if err := t.call(ctx, cred, "getChatMember", map[string]any{"chat_id": t.chat, "user_id": me.ID}, &member); err != nil {
-		return "", err
+		return text.Message{}, err
 	}
 	if can, _ := member["can_post_messages"].(bool); !can {
-		return "", fmt.Errorf("@%s is not an administrator of %s with permission to post messages", me.Username, t.chat)
+		return text.Message{}, text.Errorf("@%s is not an administrator of %s with permission to post messages", me.Username, t.chat)
 	}
-	out := fmt.Sprintf("@%s can post in the channel %q", me.Username, chat.Title)
 	var extra []string
 	for _, p := range []string{
 		"can_edit_messages", "can_delete_messages", "can_change_info", "can_invite_users", "can_promote_members",
@@ -173,7 +184,7 @@ func (t *Telegram) Check(ctx context.Context, cred vault.Secret) (string, error)
 		}
 	}
 	if len(extra) > 0 {
-		out += ". It has permissions it does not need: " + strings.Join(extra, ", ")
+		return text.New("@%s can post in the channel %q. It has permissions it does not need: %s", me.Username, chat.Title, strings.Join(extra, ", ")), nil
 	}
-	return out, nil
+	return text.New("@%s can post in the channel %q", me.Username, chat.Title), nil
 }

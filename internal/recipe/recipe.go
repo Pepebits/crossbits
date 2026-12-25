@@ -2,13 +2,12 @@
 package recipe
 
 import (
-	"errors"
-	"fmt"
 	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/Pepebits/crossbits/internal/source"
+	"github.com/Pepebits/crossbits/internal/text"
 )
 
 // Filter picks items by the slugs of their tags and authors. An empty list does not filter.
@@ -42,11 +41,11 @@ var (
 func (t Template) Validate() error {
 	for _, p := range placeholder.FindAllString(string(t), -1) {
 		if !slices.Contains(known, p) {
-			return fmt.Errorf("unknown placeholder %s: use %s", p, strings.Join(known, ", "))
+			return text.Errorf("unknown placeholder %s: use %s", p, strings.Join(known, ", "))
 		}
 	}
 	if !strings.Contains(string(t), "{url}") {
-		return errors.New("the template needs {url}")
+		return text.Errorf("the template needs {url}")
 	}
 	return nil
 }
@@ -79,7 +78,7 @@ func (t Template) Render(item source.Item, max int, escape func(string) string) 
 			return text, nil
 		}
 	}
-	return "", fmt.Errorf("the text does not fit in %d characters", max)
+	return "", text.Errorf("the text does not fit in %s characters", max)
 }
 
 // Length counts UTF-16 units, as Telegram does. It is never less than the number of characters.

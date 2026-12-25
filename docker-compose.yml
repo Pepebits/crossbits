@@ -12,6 +12,8 @@ services:
     pids_limit: 64
     # Time to finish a publication in progress before the service stops.
     stop_grace_period: 30s
+    # The panel. Never publish it on another address: reach it through an SSH tunnel.
+    ports: ["127.0.0.1:8790:8790"]
     volumes: ["crossbits_data:/data"]
     secrets: [crossbits_key]
     logging:

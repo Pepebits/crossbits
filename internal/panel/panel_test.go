@@ -1,0 +1,372 @@
+package panel
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/cookiejar"
+	"net/http/httptest"
+	"net/url"
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Pepebits/crossbits/internal/queue"
+	"github.com/Pepebits/crossbits/internal/safehttp"
+	"github.com/Pepebits/crossbits/internal/service"
+	"github.com/Pepebits/crossbits/internal/store"
+	"github.com/Pepebits/crossbits/internal/text"
+	"github.com/Pepebits/crossbits/internal/vault"
+)
+
+var ctx = context.Background()
+
+const (
+	token    = "123456789:AAsecretsecretsecretsecretsecret"
+	ghostKey = "0123456789abcdef0123456789"
+	title    = `<script>alert("x")</script> & más`
+)
+
+type world struct {
+	*testing.T
+	s      *service.Service
+	panel  *httptest.Server
+	remote *httptest.Server
+	c      *http.Client
+	log    bytes.Buffer
+}
+
+func newWorld(t *testing.T) *world {
+	t.Helper()
+	w := &world{T: t}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/ghost/api/content/posts/", func(rw http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("key") != ghostKey {
+			rw.WriteHeader(401)
+			fmt.Fprint(rw, `{"errors":[{"message":"Unknown Content API Key","type":"UnauthorizedError"}]}`)
+			return
+		}
+		fmt.Fprintf(rw, `{"posts":[{"id":"605360bbce93e1003bd6ddd0","title":%q,"url":"%s/a-post/","excerpt":"<img src=x>","published_at":"2026-12-24T10:00:00Z"}]}`, title, w.remote.URL)
+	})
+	mux.HandleFunc("/bot"+token+"/{method}", func(rw http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(rw, map[string]string{
+			"getMe": `{"ok":true,"result":{"id":1,"username":"crossbot"}}`, "getChat": `{"ok":true,"result":{"type":"channel","title":"Testing"}}`,
+			"getChatMember": `{"ok":true,"result":{"can_post_messages":true}}`,
+		}[r.PathValue("method")])
+	})
+	w.remote = httptest.NewServer(mux)
+	t.Cleanup(w.remote.Close)
+
+	db, err := store.Open(ctx, t.TempDir())
+	w.check(err)
+	t.Cleanup(func() { db.Close() })
+	v, err := vault.FromBase64(base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{7}, 32)))
+	w.check(err)
+	w.check(db.Unlock(ctx, v))
+	w.s = &service.Service{Store: db, HTTP: safehttp.New(safehttp.Options{AllowLocal: true}), TelegramAPI: w.remote.URL,
+		Vault: func(context.Context) (*vault.Vault, error) { return v, nil }}
+	w.panel = httptest.NewServer(New(w.s, slog.New(slog.NewTextHandler(&w.log, nil)), "test"))
+	t.Cleanup(w.panel.Close)
+	jar, _ := cookiejar.New(nil)
+	w.c = &http.Client{Jar: jar}
+	return w
+}
+
+func (w *world) check(err error) {
+	w.Helper()
+	if err != nil {
+		w.Fatal(err)
+	}
+}
+
+func (w *world) enter() {
+	w.Helper()
+	code, err := w.s.NewLink(ctx)
+	w.check(err)
+	if status, _ := w.post("/login", "code", code); status != 200 {
+		w.Fatalf("login: %d", status)
+	}
+}
+
+func (w *world) read(res *http.Response, err error) (int, string) {
+	w.Helper()
+	w.check(err)
+	defer res.Body.Close()
+	b, err := io.ReadAll(res.Body)
+	w.check(err)
+	for _, secret := range []string{token, "secretsecret", ghostKey} {
+		if bytes.Contains(b, []byte(secret)) {
+			w.Fatalf("%s shows a credential", res.Request.URL)
+		}
+	}
+	if bytes.Contains(b, []byte("<script>alert")) || bytes.Contains(b, []byte("<img src=x")) {
+		w.Fatalf("%s does not escape the content of the blog", res.Request.URL)
+	}
+	return res.StatusCode, string(b)
+}
+
+func (w *world) get(path string) (int, string) {
+	w.Helper()
+	return w.read(w.c.Get(w.panel.URL + path))
+}
+
+func (w *world) post(path string, form ...string) (int, string) {
+	w.Helper()
+	values := url.Values{}
+	for i := 0; i < len(form); i += 2 {
+		values.Add(form[i], form[i+1])
+	}
+	return w.read(w.c.PostForm(w.panel.URL+path, values))
+}
+
+func (w *world) has(page, part string) {
+	w.Helper()
+	if !strings.Contains(page, part) {
+		w.Errorf("the page does not have %q:\n%s", part, regexp.MustCompile(`\s*\n\s*`).ReplaceAllString(page, "\n"))
+	}
+}
+
+// connect leaves a blog, a channel and a live recipe.
+func (w *world) connect() {
+	w.Helper()
+	_, page := w.post("/connect/ghost", "name", "blog", "address", w.remote.URL, "secret", ghostKey)
+	w.has(page, "Saved. It works")
+	_, page = w.post("/connect/telegram", "name", "channel", "address", "@testing", "secret", " "+token+"\n")
+	w.has(page, "Saved. It works")
+	_, page = w.post("/recipes/new", "name", "main", "from", "blog", "to", "channel", "delay", "10", "mode", "live", "template:channel", "<b>{title}</b>\r\n{url}")
+	w.has(page, "goes out by itself")
+}
+
+func TestNothingIsSeenWithoutASession(t *testing.T) {
+	w := newWorld(t)
+	w.c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	for _, path := range []string{"/", "/history", "/recipes", "/recipes/1", "/connections", "/connections/1/secret", "/nothing"} {
+		res, err := w.c.Get(w.panel.URL + path)
+		w.check(err)
+		if res.StatusCode != http.StatusSeeOther || res.Header.Get("Location") != "/login" {
+			t.Errorf("GET %s: %d", path, res.StatusCode)
+		}
+	}
+	for _, path := range []string{"/pause", "/recipes/new", "/connect/ghost", "/deliveries/1/retry", "/alerts", "/preview", "/language"} {
+		if status, _ := w.post(path); status != http.StatusSeeOther {
+			t.Errorf("POST %s: %d", path, status)
+		}
+	}
+	if paused, _ := queue.Paused(ctx, w.s.Store); paused {
+		t.Error("somebody without a session paused the service")
+	}
+}
+
+func TestALinkOpensThePanelOnce(t *testing.T) {
+	w := newWorld(t)
+	code, err := w.s.NewLink(ctx)
+	w.check(err)
+	res, err := w.c.PostForm(w.panel.URL+"/login", url.Values{"code": {code}})
+	w.check(err)
+	if res.Request.URL.Path != "/" || res.StatusCode != 200 {
+		t.Fatalf("%s %d", res.Request.URL, res.StatusCode)
+	}
+	first := w.c.Jar
+	w.c.Jar, _ = cookiejar.New(nil)
+	if status, page := w.post("/login", "code", code); status != http.StatusForbidden {
+		t.Errorf("the link worked twice: %d %s", status, page)
+	}
+	for _, bad := range []string{"", "x", strings.Repeat("a", 43)} {
+		if status, _ := w.post("/login", "code", bad); status != http.StatusForbidden {
+			t.Errorf("%q: %d", bad, status)
+		}
+	}
+	// The code of a link is not a session, and signing out ends the session for good.
+	u, _ := url.Parse(w.panel.URL)
+	cookie := first.Cookies(u)[0]
+	w.c.Jar = first
+	w.post("/logout")
+	w.c.Jar, _ = cookiejar.New(nil)
+	w.c.Jar.SetCookies(u, []*http.Cookie{cookie})
+	if _, page := w.get("/"); !strings.Contains(page, `id="login"`) {
+		t.Error("the session still works after signing out")
+	}
+	link, _ := w.s.NewLink(ctx)
+	w.c.Jar.SetCookies(u, []*http.Cookie{{Name: cookieName, Value: link}})
+	if _, page := w.get("/"); !strings.Contains(page, `id="login"`) {
+		t.Error("the code of a link works as a session")
+	}
+	if strings.Contains(w.log.String(), code) || strings.Contains(w.log.String(), cookie.Value) {
+		t.Error("the log has a code")
+	}
+}
+
+func TestOldLinksAndSessionsDoNotWork(t *testing.T) {
+	w := newWorld(t)
+	now := time.Now()
+	w.check(w.s.Store.AddLink(ctx, []byte("old"), now.Add(-time.Second)))
+	if ok, err := w.s.Store.UseLink(ctx, []byte("old"), []byte("s"), now, now.Add(time.Hour)); ok || err != nil {
+		t.Error("an old link worked", err)
+	}
+	w.check(w.s.Store.AddLink(ctx, []byte("good"), now.Add(time.Minute)))
+	if ok, _ := w.s.Store.UseLink(ctx, []byte("good"), []byte("s"), now, now.Add(time.Hour)); !ok {
+		t.Error("a good link did not work")
+	}
+	if ok, _ := w.s.Store.ValidSession(ctx, []byte("s"), now.Add(time.Hour)); ok {
+		t.Error("an old session works")
+	}
+}
+
+func TestOtherSitesCannotUseThePanel(t *testing.T) {
+	w := newWorld(t)
+	w.enter()
+	send := func(change func(*http.Request)) int {
+		r, _ := http.NewRequest("POST", w.panel.URL+"/pause", nil)
+		change(r)
+		res, err := w.c.Do(r)
+		w.check(err)
+		return res.StatusCode
+	}
+	for name, change := range map[string]func(*http.Request){
+		"another site":         func(r *http.Request) { r.Header.Set("Sec-Fetch-Site", "cross-site") },
+		"another port":         func(r *http.Request) { r.Header.Set("Sec-Fetch-Site", "same-site") },
+		"an old browser":       func(r *http.Request) { r.Header.Set("Origin", "http://127.0.0.1:3000") },
+		"DNS rebinding":        func(r *http.Request) { r.Host = "evil.test" },
+		"a name that looks ok": func(r *http.Request) { r.Host = "127.0.0.1.evil.test:8790" },
+	} {
+		if status := send(change); status != http.StatusForbidden && status != http.StatusMisdirectedRequest {
+			t.Errorf("%s: %d", name, status)
+		}
+	}
+	if paused, _ := queue.Paused(ctx, w.s.Store); paused {
+		t.Fatal("another site paused the service")
+	}
+	if status := send(func(r *http.Request) { r.Header.Set("Sec-Fetch-Site", "same-origin"); r.Host = "localhost:9999" }); status != 200 {
+		t.Errorf("the panel itself: %d", status)
+	}
+	res, err := w.c.Get(w.panel.URL + "/login")
+	w.check(err)
+	for name, part := range map[string]string{"Content-Security-Policy": "default-src 'none'", "X-Frame-Options": "DENY", "Cache-Control": "no-store"} {
+		if !strings.Contains(res.Header.Get(name), part) {
+			t.Errorf("%s: %q", name, res.Header.Get(name))
+		}
+	}
+}
+
+func TestFromNothingToARecipe(t *testing.T) {
+	w := newWorld(t)
+	w.enter()
+	_, page := w.get("/")
+	w.has(page, "Three steps to start")
+	status, page := w.post("/connect/ghost", "name", "blog", "address", w.remote.URL, "secret", "ffffffffffffffffffffffffff")
+	w.has(page, "nothing was saved: Ghost: Unknown Content API Key")
+	if status != http.StatusUnprocessableEntity {
+		t.Errorf("status %d", status)
+	}
+	w.connect()
+	_, page = w.get("/connections")
+	w.has(page, "…cret")
+	_, page = w.post("/connections/1/check")
+	w.has(page, "It works: latest post")
+	_, page = w.post("/connections/2/remove")
+	w.has(page, "remove the recipe first")
+
+	_, page = w.get("/recipes/1")
+	w.has(page, `<b>&lt;script&gt;`)
+	for _, bad := range [][]string{
+		{"name", "x", "from", "blog", "delay", "10"},
+		{"name", "x", "from", "blog", "to", "channel", "delay", "-1"},
+		{"name", "x", "from", "blog", "to", "channel", "delay", "1441"},
+		{"name", "Bad Name", "from", "blog", "to", "channel", "delay", "1"},
+		{"name", "main", "from", "blog", "to", "channel", "delay", "1"},
+		{"name", "x", "from", "channel", "to", "channel", "delay", "1"},
+		{"name", "x", "from", "blog", "to", "channel", "delay", "1", "template:channel", "<b>{url}"},
+		{"name", "x", "from", "blog", "to", "channel", "delay", "1", "template:channel", "no link"},
+	} {
+		if status, _ := w.post("/recipes/new", bad...); status != http.StatusUnprocessableEntity {
+			t.Errorf("%v: %d", bad, status)
+		}
+	}
+	_, page = w.post("/recipes/1", "name", "renamed", "to", "channel", "delay", "0", "exclude_tags", "a, b", "template:channel", "{url}")
+	w.has(page, "Saved in dry run") // without a mode, the careful one
+	r, err := w.s.Store.RecipeByID(ctx, 1)
+	w.check(err)
+	if r.Name != "renamed" || r.Delay != 0 || !r.DryRun || len(r.Filter.ExcludeTags) != 2 || r.Targets[0].Template != "{url}" {
+		t.Errorf("%+v", r)
+	}
+	_, page = w.post("/preview", "name", "", "from", "blog", "to", "channel", "delay", "1", "template:channel", "<i>{title}</i> {url}", "tags", "other")
+	w.has(page, "<i>&lt;script&gt;")
+	w.has(page, "would not go out")
+	if strings.Contains(page, "<html") {
+		t.Error("the preview is a whole page")
+	}
+	_, page = w.post("/recipes/1/remove")
+	w.has(page, "was removed")
+}
+
+func TestDeliveriesInThePanel(t *testing.T) {
+	w := newWorld(t)
+	w.enter()
+	w.connect()
+	_, page := w.post("/recipes/1/deliver")
+	w.has(page, "is waiting in the summary")
+	_, page = w.post("/recipes/1/deliver")
+	w.has(page, "is not repeated")
+	_, page = w.post("/deliveries/1/cancel")
+	w.has(page, "Cancelled:")
+	_, page = w.post("/deliveries/1/cancel")
+	w.has(page, "only a pending delivery")
+	_, page = w.get("/history")
+	w.has(page, "Publish it")
+	_, page = w.post("/deliveries/1/retry", "from", "history")
+	w.has(page, "goes to channel now")
+
+	if ok, err := w.s.Store.StartSending(ctx, 1); !ok || err != nil {
+		t.Fatal(ok, err)
+	}
+	if _, err := w.s.Store.Finish(ctx, 1, store.Sending, store.Doubtful, text.New("the service stopped while it was publishing")); err != nil {
+		t.Fatal(err)
+	}
+	_, page = w.get("/")
+	w.has(page, "It is not there")
+	_, page = w.post("/deliveries/1/retry")
+	w.has(page, "look there first")
+	_, page = w.post("/deliveries/1/sent")
+	w.has(page, "Saved as published")
+	if d, _ := w.s.Store.Delivery(ctx, 1); d.State != store.Sent {
+		t.Errorf("%+v", d)
+	}
+
+	_, page = w.post("/pause")
+	w.has(page, "Everything is paused")
+	_, page = w.post("/resume")
+	w.has(page, "publishes again")
+	_, page = w.post("/recipes/1/pause")
+	w.has(page, "The recipe is paused")
+	_, page = w.post("/recipes/1/resume")
+	w.has(page, "The recipe works again")
+	_, page = w.post("/alerts", "target", "channel")
+	w.has(page, "New notices go to channel too")
+	for _, path := range []string{"/recipes/99", "/recipes/x", "/nothing", "/history?state=x", "/connect/x"} {
+		if status, _ := w.get(path); status != http.StatusNotFound {
+			t.Errorf("%s: %d", path, status)
+		}
+	}
+}
+
+func TestSpanish(t *testing.T) {
+	w := newWorld(t)
+	w.enter()
+	w.connect()
+	_, page := w.post("/language", "lang", "es")
+	w.has(page, `<html lang="es">`)
+	for path, part := range map[string]string{"/": "En espera de salir", "/recipes": "Receta nueva", "/recipes/1": "Así se verá", "/connections": "Añadir un blog de Ghost", "/history": "Historial", "/connect/telegram": "Token del bot"} {
+		_, page := w.get(path)
+		w.has(page, part)
+		if strings.Contains(page, "%!") {
+			t.Errorf("%s has a badly filled text", path)
+		}
+	}
+	_, page = w.post("/recipes/new", "name", "x", "from", "blog", "to", "channel", "delay", "1", "template:channel", "no")
+	w.has(page, "channel: al texto le falta {url}")
+}

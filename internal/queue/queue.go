@@ -8,12 +8,14 @@ import (
 	"fmt"
 	"html"
 	"log/slog"
+	"slices"
 	"strconv"
 	"time"
 
 	"github.com/Pepebits/crossbits/internal/source"
 	"github.com/Pepebits/crossbits/internal/store"
 	"github.com/Pepebits/crossbits/internal/target"
+	"github.com/Pepebits/crossbits/internal/text"
 	"github.com/Pepebits/crossbits/internal/vault"
 )
 
@@ -25,6 +27,8 @@ const (
 
 	metaHeartbeat = "heartbeat"
 	metaAlerts    = "alert_connection"
+	metaPaused    = "paused"
+	metaLanguage  = "language"
 )
 
 // Wait before each new attempt after a clear failure. After the last one the delivery fails.
@@ -78,7 +82,7 @@ func (e *Engine) Recover(ctx context.Context) error {
 		return err
 	}
 	for _, d := range stuck {
-		if err := e.doubt(ctx, d, "the service stopped while it was publishing"); err != nil {
+		if err := e.doubt(ctx, d, text.New("the service stopped while it was publishing")); err != nil {
 			return err
 		}
 	}
@@ -101,9 +105,9 @@ func (e *Engine) Step(ctx context.Context) {
 }
 
 func (e *Engine) notice(ctx context.Context, format string, args ...any) {
-	text := fmt.Sprintf(format, args...)
-	e.Log.Warn(text)
-	if err := e.Store.AddNotice(ctx, text); err != nil {
+	notice := text.New(format, args...)
+	e.Log.Warn(notice.String())
+	if err := e.Store.AddNotice(ctx, notice); err != nil {
 		e.Log.Error("could not save a notice", "error", err)
 	}
 }
@@ -165,7 +169,7 @@ func (e *Engine) settle(ctx context.Context, c store.Connection, p *poll, err er
 	}
 	if !p.reported && (refused || p.failures >= 5) {
 		p.reported = true
-		e.notice(ctx, "%s cannot be read, so nothing new is published from it: %v", c.Name, err)
+		e.notice(ctx, "%s cannot be read, so nothing new is published from it: %s", c.Name, err)
 	}
 }
 
@@ -205,7 +209,9 @@ func (e *Engine) read(ctx context.Context, c store.Connection, recipes []store.R
 			if !item.PublishedAt.After(latest(r.Since, now.Add(-MaxAge))) || !r.Filter.Match(item) {
 				continue
 			}
-			created, err := e.Store.Enqueue(ctx, r, item, false, now, now.Add(r.Delay))
+			to := r
+			to.Targets = slices.DeleteFunc(slices.Clone(r.Targets), func(t store.RecipeTarget) bool { return !item.PublishedAt.After(t.Since) })
+			created, err := e.Store.Enqueue(ctx, to, item, false, now, now.Add(r.Delay))
 			if err != nil {
 				return err
 			}
@@ -220,7 +226,7 @@ func (e *Engine) read(ctx context.Context, c store.Connection, recipes []store.R
 			return err
 		}
 		if n > MaxPerHour {
-			if err := e.pause(ctx, r.ID, r.Name, fmt.Sprintf("%d new items in an hour", n)); err != nil {
+			if err := e.pause(ctx, r.ID, r.Name, text.New("%s new items in an hour", n)); err != nil {
 				return err
 			}
 		}
@@ -234,17 +240,17 @@ func (e *Engine) announce(ctx context.Context, r store.Recipe, d store.Delivery)
 		return
 	}
 	if r.Paused {
-		e.notice(ctx, "#%d %q waits for %s: the recipe %s is paused", d.ID, d.Title, d.TargetName, r.Name)
+		e.notice(ctx, "#%s %q waits for %s: the recipe %s is paused", d.ID, d.Title, d.TargetName, r.Name)
 		return
 	}
-	e.notice(ctx, "#%d %q goes to %s at %s. To stop it: crossbits cancel %d",
-		d.ID, d.Title, d.TargetName, d.DueAt.Format("15:04 UTC"), d.ID)
+	e.notice(ctx, "#%s %q goes to %s in %s min. You can stop it in the panel",
+		d.ID, d.Title, d.TargetName, int(r.Delay.Minutes()))
 }
 
-func (e *Engine) pause(ctx context.Context, id int64, name, reason string) error {
+func (e *Engine) pause(ctx context.Context, id int64, name string, reason text.Message) error {
 	paused, err := e.Store.Pause(ctx, id, reason)
 	if err == nil && paused {
-		e.notice(ctx, "The recipe %s is paused: %s. Look at `crossbits deliveries` and then run `crossbits recipe resume %s`", name, reason, name)
+		e.notice(ctx, "The recipe %s is paused: %s. Look at what waits before you resume it", name, reason)
 	}
 	return err
 }
@@ -253,6 +259,9 @@ func (e *Engine) pause(ctx context.Context, id int64, name, reason string) error
 
 func (e *Engine) publishDue(ctx context.Context) error {
 	for ctx.Err() == nil {
+		if paused, err := Paused(ctx, e.Store); err != nil || paused {
+			return err
+		}
 		d, err := e.Store.NextDue(ctx, e.Now())
 		if errors.Is(err, store.ErrNotFound) {
 			return nil
@@ -270,20 +279,20 @@ func (e *Engine) publishDue(ctx context.Context) error {
 // publish takes a due delivery one step further: every path changes its state, its time or its recipe.
 func (e *Engine) publish(ctx context.Context, d store.Delivery) error {
 	now := e.Now()
-	r, err := e.recipe(ctx, d.RecipeID)
+	r, err := e.Store.RecipeByID(ctx, d.RecipeID)
 	if err != nil {
 		return err
 	}
 	if !d.Manual {
 		if d.PublishedAt.Before(now.Add(-MaxAge)) {
-			return e.end(ctx, d, store.Expired, "it is more than 48 hours old")
+			return e.end(ctx, d, store.Expired, text.New("it is more than 48 hours old"))
 		}
 		n, err := e.Store.CountPublished(ctx, d, latest(r.BurstSince, now.Add(-time.Hour)))
 		if err != nil {
 			return err
 		}
 		if n >= MaxPerHour {
-			return e.pause(ctx, r.ID, r.Name, fmt.Sprintf("it already published %d items in an hour", n))
+			return e.pause(ctx, r.ID, r.Name, text.New("it already published %s items in an hour", n))
 		}
 	}
 
@@ -300,8 +309,8 @@ func (e *Engine) publish(ctx context.Context, d store.Delivery) error {
 		return err
 	}
 	if limit := tgt.Limits().PerDay; len(sent) >= limit {
-		e.notice(ctx, "#%d waits: %s reached its limit of %d publications a day", d.ID, d.TargetName, limit)
-		return e.postpone(ctx, d, sent[len(sent)-limit].Add(24*time.Hour+time.Second), "daily limit")
+		e.notice(ctx, "#%s waits: %s reached its limit of %s publications a day", d.ID, d.TargetName, limit)
+		return e.postpone(ctx, d, sent[len(sent)-limit].Add(24*time.Hour+time.Second), text.New("daily limit"))
 	}
 
 	// The item is read again, so a post corrected or removed during the margin goes out corrected or not at all.
@@ -311,22 +320,22 @@ func (e *Engine) publish(ctx context.Context, d store.Delivery) error {
 	}
 	src, err := e.open(from)
 	if err != nil {
-		return e.postpone(ctx, d, now.Add(10*time.Minute), from.Name+": "+err.Error())
+		return e.postpone(ctx, d, now.Add(10*time.Minute), text.New("%s: %s", from.Name, err))
 	}
 	item, err := src.Get(ctx, d.ExternalID)
 	switch {
 	case ctx.Err() != nil:
 		return nil
 	case errors.Is(err, source.ErrGone):
-		return e.end(ctx, d, store.Cancelled, err.Error())
+		return e.end(ctx, d, store.Cancelled, text.Of(err))
 	case errors.Is(err, source.ErrAuth):
-		return e.postpone(ctx, d, now.Add(10*time.Minute), err.Error())
+		return e.postpone(ctx, d, now.Add(10*time.Minute), text.Of(err))
 	case err != nil:
-		return e.postpone(ctx, d, now.Add(PollEvery), err.Error())
+		return e.postpone(ctx, d, now.Add(PollEvery), text.Of(err))
 	case !source.SameSite(from.Address, item.URL):
-		return e.end(ctx, d, store.Failed, "its link does not belong to "+from.Address)
+		return e.end(ctx, d, store.Failed, text.New("its link does not belong to %s", from.Address))
 	case !d.Manual && !r.Filter.Match(item):
-		return e.end(ctx, d, store.Cancelled, "it does not match the recipe any more")
+		return e.end(ctx, d, store.Cancelled, text.New("it does not match the recipe any more"))
 	}
 	tpl := tgt.DefaultTemplate()
 	for _, t := range r.Targets {
@@ -336,16 +345,16 @@ func (e *Engine) publish(ctx context.Context, d store.Delivery) error {
 	}
 	post, err := tgt.Render(item, tpl)
 	if err != nil {
-		return e.end(ctx, d, store.Failed, err.Error())
+		return e.end(ctx, d, store.Failed, text.Of(err))
 	}
 	if r.DryRun {
 		e.Log.Info("dry run: this would be published", "id", d.ID, "target", d.TargetName, "text", post.Text)
-		_, err := e.Store.Finish(ctx, d.ID, store.Pending, store.DryRun, post.Text)
+		_, err := e.Store.Finish(ctx, d.ID, store.Pending, store.DryRun, text.Plain(post.Text))
 		return err
 	}
 	cred, err := to.Secret(e.Vault)
 	if err != nil {
-		return e.postpone(ctx, d, now.Add(10*time.Minute), to.Name+": "+err.Error())
+		return e.postpone(ctx, d, now.Add(10*time.Minute), text.New("%s: %s", to.Name, err))
 	}
 
 	// From here on, stopping the service does not interrupt the request nor saving its result.
@@ -365,19 +374,6 @@ func (e *Engine) publish(ctx context.Context, d store.Delivery) error {
 	return e.failed(ctx, d, err)
 }
 
-func (e *Engine) recipe(ctx context.Context, id int64) (store.Recipe, error) {
-	recipes, err := e.Store.Recipes(ctx)
-	if err != nil {
-		return store.Recipe{}, err
-	}
-	for _, r := range recipes {
-		if r.ID == id {
-			return r, nil
-		}
-	}
-	return store.Recipe{}, fmt.Errorf("recipe %d: %w", id, store.ErrNotFound)
-}
-
 func (e *Engine) failed(ctx context.Context, d store.Delivery, err error) error {
 	outcome, after := target.Doubtful, time.Duration(0)
 	var te *target.Error
@@ -386,41 +382,68 @@ func (e *Engine) failed(ctx context.Context, d store.Delivery, err error) error 
 	}
 	switch {
 	case outcome == target.Doubtful:
-		return e.doubt(ctx, d, err.Error())
+		return e.doubt(ctx, d, text.Of(err))
 	case outcome == target.Retry && d.Attempts <= len(backoff):
 		wait := max(after, backoff[d.Attempts-1])
 		e.Log.Warn("not published, it will be tried again", "id", d.ID, "target", d.TargetName, "in", wait, "error", err)
-		_, err := e.Store.Postpone(ctx, d.ID, store.Sending, e.Now().Add(wait), err.Error())
+		_, err := e.Store.Postpone(ctx, d.ID, store.Sending, e.Now().Add(wait), text.Of(err))
 		return err
 	}
-	if _, err2 := e.Store.Finish(ctx, d.ID, store.Sending, store.Failed, err.Error()); err2 != nil {
+	if _, err2 := e.Store.Finish(ctx, d.ID, store.Sending, store.Failed, text.Of(err)); err2 != nil {
 		return err2
 	}
-	e.notice(ctx, "#%d %q was not published on %s: %v. Once fixed: crossbits retry %d", d.ID, d.Title, d.TargetName, err, d.ID)
+	e.notice(ctx, "#%s %q was not published on %s: %s. Once it is fixed, publish it again from the panel", d.ID, d.Title, d.TargetName, err)
 	return nil
 }
 
-func (e *Engine) doubt(ctx context.Context, d store.Delivery, reason string) error {
+func (e *Engine) doubt(ctx context.Context, d store.Delivery, reason text.Message) error {
 	if _, err := e.Store.Finish(ctx, d.ID, store.Sending, store.Doubtful, reason); err != nil {
 		return err
 	}
-	e.notice(ctx, "#%d %q may or may not be on %s: %s. Look there and run `crossbits mark-sent %d` if it is, or `crossbits retry %d --not-published` if it is not",
-		d.ID, d.Title, d.TargetName, reason, d.ID, d.ID)
+	e.notice(ctx, "#%s %q may or may not be on %s: %s. Look there and say which one it is in the panel",
+		d.ID, d.Title, d.TargetName, reason)
 	return nil
 }
 
-func (e *Engine) end(ctx context.Context, d store.Delivery, state store.State, note string) error {
+func (e *Engine) end(ctx context.Context, d store.Delivery, state store.State, note text.Message) error {
 	ok, err := e.Store.Finish(ctx, d.ID, store.Pending, state, note)
 	if err == nil && ok {
-		e.notice(ctx, "#%d %q is not published on %s (%s): %s", d.ID, d.Title, d.TargetName, state, note)
+		e.notice(ctx, "#%s %q is not published on %s: %s", d.ID, d.Title, d.TargetName, note)
 	}
 	return err
 }
 
-func (e *Engine) postpone(ctx context.Context, d store.Delivery, due time.Time, note string) error {
-	e.Log.Warn("postponed", "id", d.ID, "until", due, "reason", note)
+func (e *Engine) postpone(ctx context.Context, d store.Delivery, due time.Time, note text.Message) error {
+	e.Log.Warn("postponed", "id", d.ID, "until", due, "reason", note.String())
 	_, err := e.Store.Postpone(ctx, d.ID, store.Pending, due, note)
 	return err
+}
+
+// SetPaused stops every publication, or lets them go on. The sources are still read, so nothing is lost
+// while it waits, except what gets older than MaxAge.
+func SetPaused(ctx context.Context, s *store.Store, paused bool) error {
+	return s.SetMeta(ctx, metaPaused, []byte(strconv.FormatBool(paused)))
+}
+
+func Paused(ctx context.Context, s *store.Store) (bool, error) {
+	v, err := s.Meta(ctx, metaPaused)
+	if errors.Is(err, store.ErrNotFound) {
+		return false, nil
+	}
+	return string(v) == "true", err
+}
+
+// Language is the one of the panel and the alerts. It is empty until somebody chooses it.
+func Language(ctx context.Context, s *store.Store) (text.Lang, error) {
+	v, err := s.Meta(ctx, metaLanguage)
+	if errors.Is(err, store.ErrNotFound) {
+		return "", nil
+	}
+	return text.Lang(v), err
+}
+
+func SetLanguage(ctx context.Context, s *store.Store, lang text.Lang) error {
+	return s.SetMeta(ctx, metaLanguage, []byte(lang))
 }
 
 // ---------- alerts and heartbeat ----------
@@ -471,12 +494,16 @@ func (e *Engine) alert(ctx context.Context) error {
 		e.nextAlert = e.Now().Add(10 * time.Minute)
 		return err
 	}
-	text := ""
-	for _, n := range notices {
-		r := []rune(n.Text)
-		text += html.EscapeString(string(r[:min(len(r), 400)])) + "\n\n"
+	lang, err := Language(ctx, e.Store)
+	if err != nil {
+		return err
 	}
-	_, err = tgt.Publish(ctx, cred, target.Post{Text: text})
+	body := ""
+	for _, n := range notices {
+		r := []rune(n.Text.In(lang))
+		body += html.EscapeString(string(r[:min(len(r), 400)])) + "\n\n"
+	}
+	_, err = tgt.Publish(ctx, cred, target.Post{Text: body})
 	var te *target.Error
 	if err != nil && errors.As(err, &te) && te.Outcome != target.Doubtful {
 		e.nextAlert = e.Now().Add(max(te.After, 5*time.Minute))

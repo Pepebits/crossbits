@@ -16,6 +16,7 @@ import (
 	"github.com/Pepebits/crossbits/internal/source"
 	"github.com/Pepebits/crossbits/internal/store"
 	"github.com/Pepebits/crossbits/internal/target"
+	"github.com/Pepebits/crossbits/internal/text"
 	"github.com/Pepebits/crossbits/internal/vault"
 )
 
@@ -49,7 +50,7 @@ func (f *fakeSource) Get(_ context.Context, ref string) (source.Item, error) {
 func (f *fakeSource) Latest(context.Context) (source.Item, error) {
 	return f.items[len(f.items)-1], nil
 }
-func (f *fakeSource) Check(context.Context) (string, error) { return "", nil }
+func (f *fakeSource) Check(context.Context) (text.Message, error) { return text.Message{}, nil }
 
 type fakeTarget struct {
 	posts  []string
@@ -71,7 +72,10 @@ func (f *fakeTarget) Publish(_ context.Context, _ vault.Secret, p target.Post) (
 	}
 	return target.Result{URL: "https://net.test/1"}, f.err
 }
-func (f *fakeTarget) Check(context.Context, vault.Secret) (string, error) { return "", nil }
+func (f *fakeTarget) Check(context.Context, vault.Secret) (text.Message, error) {
+	return text.Message{}, nil
+}
+func (f *fakeTarget) Preview(p target.Post) string { return p.Text }
 
 // world is a service with a clock that the test moves.
 type world struct {
@@ -136,7 +140,7 @@ func (w *world) expect(posts int, states ...store.State) {
 	if len(w.tgt.posts) != posts {
 		w.Fatalf("%d posts published, want %d: %q", len(w.tgt.posts), posts, w.tgt.posts)
 	}
-	list, err := w.Store.Deliveries(ctx, 100)
+	list, err := w.Store.Deliveries(ctx, "", 0, 100)
 	w.check(err)
 	var got []store.State
 	for i := len(list) - 1; i >= 0; i-- {
@@ -151,7 +155,7 @@ func (w *world) noticed(part string) bool {
 	list, err := w.Store.Notices(ctx, 100)
 	w.check(err)
 	for _, n := range list {
-		if strings.Contains(n.Text, part) {
+		if strings.Contains(n.Text.String(), part) {
 			return true
 		}
 	}
@@ -260,7 +264,7 @@ func TestChangesDuringTheMargin(t *testing.T) {
 		w.now = w.now.Add(time.Minute)
 		w.publish(0)
 		w.pass(0)
-		ok, err := w.Store.Finish(ctx, 1, store.Pending, store.Cancelled, "by hand")
+		ok, err := w.Store.Finish(ctx, 1, store.Pending, store.Cancelled, text.New("by hand"))
 		if err != nil || !ok {
 			t.Fatal(ok, err)
 		}
@@ -306,7 +310,9 @@ func TestDryRunPublishesNothing(t *testing.T) {
 	w.pass(0)
 	w.pass(10 * time.Minute)
 	w.expect(0, store.DryRun)
-	w.check(w.Store.SetDryRun(ctx, 1, false))
+	live := w.recipeNow()
+	live.DryRun = false
+	w.check(w.Store.UpdateRecipe(ctx, live, w.now))
 	w.pass(time.Hour)
 	w.expect(0, store.DryRun) // going live does not publish what was tried
 }
@@ -466,7 +472,7 @@ func TestTwoRecipesDoNotRepeatOnATarget(t *testing.T) {
 
 func TestAPausedRecipePublishesNothing(t *testing.T) {
 	w := ready(t)
-	_, err := w.Store.Pause(ctx, 1, "by hand")
+	_, err := w.Store.Pause(ctx, 1, text.New("by hand"))
 	w.check(err)
 	w.pass(0)
 	w.pass(time.Hour)
@@ -498,4 +504,50 @@ func TestAlerts(t *testing.T) {
 	if len(w.tgt.posts) != 2 || w.tgt.posts[1] != "a &lt;new&gt; one\n\n" {
 		t.Fatalf("%q", w.tgt.posts)
 	}
+}
+
+func TestTheGeneralPause(t *testing.T) {
+	w := ready(t)
+	w.check(SetPaused(ctx, w.Store, true))
+	w.pass(0)
+	w.pass(time.Hour)
+	w.expect(0, store.Pending)
+	w.check(SetPaused(ctx, w.Store, false))
+	w.pass(0)
+	w.expect(1, store.Sent)
+}
+
+func TestChangingARecipeDoesNotPublishWhatWasThere(t *testing.T) {
+	w := newWorld(t, func(r *store.Recipe) { r.Delay = 0; r.Filter.Tags = []string{"news"} })
+	w.check(w.Store.AddConnection(ctx, w.Vault, store.Connection{Name: "other", Kind: "telegram", Address: "@other"}, vault.NewSecret(secretValue)))
+	w.now = w.now.Add(time.Minute)
+	w.publish(0) // without the tag
+	tagged := w.publish(0)
+	tagged.Tags = []source.Term{{Slug: "news"}}
+	w.pass(0)
+	w.expect(1, store.Sent)
+	// Neither another filter nor another target make the old ones new.
+	w.now = w.now.Add(time.Minute)
+	r := w.recipeNow()
+	r.Filter = recipe.Filter{}
+	r.Targets = append(r.Targets, store.RecipeTarget{ID: 3, Template: "{url}"})
+	w.check(w.Store.UpdateRecipe(ctx, r, w.now))
+	w.pass(PollEvery)
+	w.expect(1, store.Sent)
+	w.publish(0)
+	w.pass(PollEvery)
+	w.expect(3, store.Sent, store.Sent, store.Sent)
+}
+
+func TestRemovingATargetCancelsWhatWaitsForIt(t *testing.T) {
+	w := newWorld(t, nil)
+	w.check(w.Store.AddConnection(ctx, w.Vault, store.Connection{Name: "other", Kind: "telegram", Address: "@other"}, vault.NewSecret(secretValue)))
+	w.now = w.now.Add(time.Minute)
+	w.publish(0)
+	w.pass(0)
+	r := w.recipeNow()
+	r.Targets = []store.RecipeTarget{{ID: 3, Template: "{url}"}}
+	w.check(w.Store.UpdateRecipe(ctx, r, w.now))
+	w.pass(time.Hour)
+	w.expect(0, store.Cancelled)
 }

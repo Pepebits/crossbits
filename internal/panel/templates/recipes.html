@@ -1,0 +1,11 @@
+{{define "title"}}{{t "Recipes"}}{{end}}
+{{define "actions"}}{{if .Data.Ready}}<a class="button primary" href="/recipes/new">{{t "New recipe"}}</a>{{end}}{{end}}
+{{define "content"}}
+<p class="muted">{{t "A recipe takes what is new on a source to one or more targets."}}</p>
+{{if .Data.List}}<ul class="cards">{{range .Data.List}}
+<li class="card"><div class="row spread"><h2><a href="/recipes/{{.ID}}">{{.Name}}</a></h2><span class="row">{{if .DryRun}}<span class="badge dry-run">{{t "Dry run"}}</span>{{end}}{{if .Paused}}<span class="badge pending">{{t "Paused"}}</span>{{else}}<span class="badge sent">{{t "Running"}}</span>{{end}}</span></div>
+<p class="flow"><span>{{.SourceName}}</span><span aria-hidden="true">→</span><span>{{t "%s min" (minutes .Delay)}}</span><span aria-hidden="true">→</span><span>{{range $i, $t := .Targets}}{{if $i}}, {{end}}{{$t.Name}}{{end}}</span></p>
+{{if .Paused}}<p class="muted">{{msg .PauseReason}}</p>{{end}}</li>{{end}}</ul>
+{{else if .Data.Ready}}<div class="card"><p>{{t "There are no recipes yet."}}</p></div>
+{{else}}<div class="card"><p>{{t "A recipe needs a source and a target."}} <a href="/connections">{{t "Connect them first"}}</a>.</p></div>{{end}}
+{{end}}

@@ -1,0 +1,21 @@
+{{define "title"}}{{if .Data.Existing}}{{t "New credential for %s" .Data.Existing.Name}}{{else if eq .Data.Kind "ghost"}}{{t "Add a Ghost blog"}}{{else}}{{t "Add a Telegram channel"}}{{end}}{{end}}
+{{define "content"}}
+{{with .Data}}
+{{with .Error}}<div class="note bad" role="alert"><p>{{.}}</p></div>{{end}}
+<form method="post" class="card form" autocomplete="off">
+{{if eq .Kind "ghost"}}
+  <ol class="help"><li>{{t "In Ghost, open Settings, Integrations and add a custom integration."}}</li><li>{{t "Copy its Content API key. The Admin API key is not needed and is not accepted."}}</li></ol>
+{{else}}
+  <ol class="help"><li>{{t "In Telegram, ask @BotFather for a bot with /newbot. Better one only for CrossBits."}}</li><li>{{t "Add the bot to the channel as an administrator, only with the permission to post messages."}}</li></ol>
+{{end}}
+{{if not .Existing}}
+  <div class="field"><label for="name">{{t "Name"}}</label><input id="name" name="name" value="{{.Name}}" required maxlength="40" pattern="[a-z0-9][a-z0-9_\-]*" aria-describedby="name-hint"><p class="hint" id="name-hint">{{t "To know it here. Lower case letters, numbers, - and _"}}</p></div>
+  {{if eq .Kind "ghost"}}<div class="field"><label for="address">{{t "Address of the blog"}}</label><input id="address" name="address" type="url" value="{{.Address}}" required placeholder="https://example.com"></div>
+  {{else}}<div class="field"><label for="address">{{t "Channel"}}</label><input id="address" name="address" value="{{.Address}}" required placeholder="@channel" aria-describedby="address-hint"><p class="hint" id="address-hint">{{t "A private one has a number such as -1001234567890"}}</p></div>{{end}}
+{{end}}
+  <div class="field"><label for="secret">{{if eq .Kind "ghost"}}Content API key{{else}}{{t "Token of the bot"}}{{end}}</label><input id="secret" name="secret" type="password" required autocomplete="new-password" spellcheck="false"></div>
+  <p class="hint">{{t "It is tested before it is saved, without publishing anything."}}</p>
+  <div class="row"><button class="button primary">{{t "Test and save"}}</button><a class="button" href="/connections">{{t "Go back"}}</a></div>
+</form>
+{{end}}
+{{end}}

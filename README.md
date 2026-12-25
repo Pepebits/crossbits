@@ -2,15 +2,16 @@
 
 CrossBits watches a Ghost blog and posts what is new to Telegram. LinkedIn and other networks come later. One Go binary, one SQLite file, one small Docker image that you host yourself.
 
-> **Status:** phase 1 of [the plan](PLAN.md) (in Spanish): from Ghost to Telegram, configured with commands. There is no panel and no published image yet.
+> **Status:** from Ghost to Telegram, with a panel. LinkedIn is next in [the plan](PLAN.md) (in Spanish). There is no published image yet.
 
 ## What it does
 
-- **Reads the blog every 2 minutes** through Ghost's Content API. It opens no port. Ghost sends each webhook once and never again, so a webhook alone would lose posts.
+- **Reads the blog every 2 minutes** through Ghost's Content API. The blog does not need to reach CrossBits. Ghost sends each webhook once and never again, so a webhook alone would lose posts.
 - **Waits a margin, 10 minutes by default.** Before publishing it reads the post again: a corrected title goes out corrected, and a post you unpublish does not go out.
 - **Publishes once.** The database allows one delivery per post and target. If the connection drops in the middle of a request, the delivery is *doubtful*: CrossBits tells you and does not repeat it.
 - **Stops by itself.** More than 3 posts in an hour pause the recipe, and nothing older than 48 hours is published. What the blog had before the recipe does not count as new.
 - **Dry run.** A recipe can write in the log what it would publish, without publishing it.
+- **A panel in English and Spanish**, reached only through an SSH tunnel, without a password: connections, recipes with a live preview, what waits, the history and a general pause.
 - **Encrypted credentials**, with AES-256-GCM and a key that is not in the database nor in its backups.
 
 ## Start
@@ -32,6 +33,26 @@ sudo chown 65532:65532 secrets/crossbits_key
 ```bash
 docker compose up -d --build
 ```
+
+Now open the panel, or use the commands below.
+
+## The panel
+
+It listens on `127.0.0.1` of the server and nowhere else. From your computer, open a tunnel and leave it running:
+
+```bash
+ssh -N -L 8790:127.0.0.1:8790 user@server
+```
+
+Ask for a link. It works once, during 5 minutes, and opens a session of 12 hours:
+
+```bash
+ssh user@server docker exec crossbits crossbits login
+```
+
+On your own computer there is no tunnel: `docker exec crossbits crossbits login` is enough. If you use another local port, set `CROSSBITS_PANEL_URL`. `CROSSBITS_PANEL=off` turns the panel off.
+
+## With commands
 
 Connect the blog and the channel. Each command asks for the credential without showing it, and tests it before saving it.
 
@@ -61,6 +82,8 @@ Run them with `docker exec crossbits crossbits <command>`. `crossbits help` list
 |---|---|
 | `status` | When the service last worked, the recipes, what waits and the last notices |
 | `deliveries` | What was published, with its link, and what was not, with the reason |
+| `login` | A link that opens the panel once |
+| `pause`, `resume` | Stops every publication, or lets them go on |
 | `cancel <id>` | Stops a post during its margin |
 | `deliver <recipe> --latest` | Publishes a post that already existed. `--post <slug>` picks another, `--now` skips the margin |
 | `recipe set <name> --mode live` | Goes from dry run to live. Also `--delay` and `--template` |
@@ -87,7 +110,8 @@ It means that CrossBits sent the request and never learned the result: the conne
 
 ## Security
 
-- The image holds the program and the HTTPS certificates: no shell, no package manager. It runs without privileges on a read-only file system, and publishes no port.
+- The image holds the program and the HTTPS certificates: no shell, no package manager. It runs without privileges on a read-only file system, and the only port is the panel's, on `127.0.0.1`.
+- The panel has no password to steal. Its links and sessions are random, and only their hashes are saved. It refuses requests from other sites, from other local ports and with another host name.
 - Every request goes through one client that only allows HTTPS, refuses private addresses, follows no redirect and limits the size of the answer.
 - A post is only published if its link belongs to the blog.
 - Credentials are never printed. `connection list` shows their last 4 characters.
@@ -115,4 +139,4 @@ Go is not needed on your machine:
 docker run --rm -v "$PWD:/src" -w /src golang:1.27-alpine go test -buildvcs=false ./...
 ```
 
-The tests use fake Ghost and Telegram servers, and kill a real process at each step of the queue. The only direct dependency is [`modernc.org/sqlite`](https://pkg.go.dev/modernc.org/sqlite). A new network is one file in `internal/target` that implements `Target`.
+The tests use fake Ghost and Telegram servers, and kill a real process at each step of the queue. The only direct dependency is [`modernc.org/sqlite`](https://pkg.go.dev/modernc.org/sqlite). A new network is one file in `internal/target` that implements `Target`. To look at the panel with invented data, see `cmd/crossbits/demo_test.go`. Every text has its Spanish version in `internal/text/es.go`, and a test fails if one is missing.

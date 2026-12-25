@@ -7,6 +7,7 @@ import (
 
 	"github.com/Pepebits/crossbits/internal/recipe"
 	"github.com/Pepebits/crossbits/internal/source"
+	"github.com/Pepebits/crossbits/internal/text"
 	"github.com/Pepebits/crossbits/internal/vault"
 )
 
@@ -28,10 +29,13 @@ type Result struct {
 type Target interface {
 	Limits() Limits
 	DefaultTemplate() recipe.Template
+	// Render also checks the markup, so a mistake is found before the network sees it.
 	Render(item source.Item, tpl recipe.Template) (Post, error)
+	// Preview returns safe HTML that looks like the published text.
+	Preview(post Post) string
 	Publish(ctx context.Context, cred vault.Secret, post Post) (Result, error)
 	// Check tests the credential and the permissions without publishing anything.
-	Check(ctx context.Context, cred vault.Secret) (string, error)
+	Check(ctx context.Context, cred vault.Secret) (text.Message, error)
 }
 
 // Outcome is what a failed Publish means for the queue.
@@ -55,3 +59,5 @@ type Error struct {
 
 func (e *Error) Error() string { return e.Err.Error() }
 func (e *Error) Unwrap() error { return e.Err }
+
+func (e *Error) Message() text.Message { return text.Of(e.Err) }

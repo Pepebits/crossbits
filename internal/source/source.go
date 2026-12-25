@@ -3,17 +3,18 @@ package source
 
 import (
 	"context"
-	"errors"
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/Pepebits/crossbits/internal/text"
 )
 
 var (
 	// ErrGone means the source answered and the item is not published any more.
-	ErrGone = errors.New("it is not published any more")
+	ErrGone = text.Errorf("it is not published any more")
 	// ErrAuth means the source refused the credential, so asking again soon is useless.
-	ErrAuth = errors.New("the credential was refused")
+	ErrAuth = text.Errorf("the credential was refused")
 )
 
 type Term struct {
@@ -39,7 +40,7 @@ type Source interface {
 	Get(ctx context.Context, ref string) (Item, error)
 	Latest(ctx context.Context) (Item, error)
 	// Check tests the address and the credential and describes what it found.
-	Check(ctx context.Context) (string, error)
+	Check(ctx context.Context) (text.Message, error)
 }
 
 // SameSite reports whether a link belongs to the source's own domain.

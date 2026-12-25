@@ -115,7 +115,7 @@ func TestTelegramCheck(t *testing.T) {
 		}
 	})
 	got, err := tg.Check(context.Background(), vault.NewSecret(token))
-	if err != nil || !strings.Contains(got, "Testing") || !strings.Contains(got, "promote_members") {
+	if err != nil || !strings.Contains(got.String(), "Testing") || !strings.Contains(got.String(), "promote_members") {
 		t.Errorf("%q, %v", got, err)
 	}
 	member = `{"status":"member"}`
@@ -134,5 +134,33 @@ func TestTelegramFormats(t *testing.T) {
 		if (ValidTelegramChat(chat) == nil) != ok {
 			t.Errorf("chat %q", chat)
 		}
+	}
+}
+
+func TestTelegramHTML(t *testing.T) {
+	for in, want := range map[string]string{
+		"<b>A</b> &amp; B\nhttps://a.test/x?a=1&amp;b=2": `<b>A</b> &amp; B` + "\n" + `<span class="link">https://a.test/x?a=1&amp;b=2</span>`,
+		`<a href="https://a.test/">x</a>`:                `<span class="link">x</span>`,
+		`<tg-spoiler>x</tg-spoiler>`:                     `<span class="spoiler">x</span>`,
+		`<strong><em>x</em></strong> & y > z`:            `<b><i>x</i></b> &amp; y &gt; z`,
+		`<blockquote expandable>x</blockquote>`:          `<blockquote>x</blockquote>`,
+	} {
+		if got, err := telegramHTML(in); err != nil || got != want {
+			t.Errorf("%q = %q, %v", in, got, err)
+		}
+	}
+	for _, bad := range []string{
+		"<b>x", "x</b>", "<b><i>x</b></i>", "a < b", "<script>x</script>", "<img src=x>", `<b onclick="x">x</b>`,
+		`<a href="javascript:alert(1)">x</a>`, `<a>x</a>`, `<span class="x">x</span>`, `<a href="https://a.test/" onclick="x">x</a>`, "<", "<b",
+	} {
+		if got, err := telegramHTML(bad); err == nil {
+			t.Errorf("%q was accepted: %q", bad, got)
+		}
+	}
+	tg := NewTelegram(nil, "", "@a")
+	evil := source.Item{Title: `<script>alert(1)</script>`, URL: `https://a.test/"><img src=x>`}
+	post, err := tg.Render(evil, "<b>{title}</b> {url}")
+	if err != nil || strings.Contains(tg.Preview(post), "<script") || strings.Contains(tg.Preview(post), "<img") {
+		t.Errorf("%q, %v", tg.Preview(post), err)
 	}
 }

@@ -11,13 +11,10 @@ import (
 
 	"github.com/Pepebits/crossbits/internal/queue"
 	"github.com/Pepebits/crossbits/internal/recipe"
+	"github.com/Pepebits/crossbits/internal/service"
 	"github.com/Pepebits/crossbits/internal/source"
 	"github.com/Pepebits/crossbits/internal/store"
-)
-
-const (
-	defaultDelay = 10 * time.Minute
-	maxDelay     = 24 * time.Hour
+	"github.com/Pepebits/crossbits/internal/text"
 )
 
 func (a *app) findRecipe(ctx context.Context, name string) (store.Recipe, error) {
@@ -50,7 +47,7 @@ func (a *app) recipe(ctx context.Context, args []string) error {
 	case len(rest) > 0:
 		return errUsage
 	case args[0] == "pause":
-		_, err := a.store.Pause(ctx, r.ID, "by hand")
+		_, err := a.store.Pause(ctx, r.ID, text.New("by hand"))
 		return err
 	case args[0] == "remove":
 		return a.store.RemoveRecipe(ctx, r.ID)
@@ -59,81 +56,39 @@ func (a *app) recipe(ctx context.Context, args []string) error {
 }
 
 func (a *app) recipeAdd(ctx context.Context, args []string) error {
-	var from, to, template, tags, exclude, authors string
-	r := store.Recipe{Since: time.Now()}
+	var to, template string
+	var f service.RecipeForm
 	pos, err := flags(args, 1, func(fs *flag.FlagSet) {
-		fs.StringVar(&from, "from", "", "")
+		fs.StringVar(&f.From, "from", "", "")
 		fs.StringVar(&to, "to", "", "")
 		fs.StringVar(&template, "template", "", "")
-		fs.StringVar(&tags, "tag", "", "")
-		fs.StringVar(&exclude, "exclude-tag", "", "")
-		fs.StringVar(&authors, "author", "", "")
-		fs.DurationVar(&r.Delay, "delay", defaultDelay, "")
-		fs.BoolVar(&r.DryRun, "dry-run", false, "")
+		fs.StringVar(&f.Tags, "tag", "", "")
+		fs.StringVar(&f.ExcludeTags, "exclude-tag", "", "")
+		fs.StringVar(&f.Authors, "author", "", "")
+		fs.DurationVar(&f.Delay, "delay", service.DefaultDelay, "")
+		fs.BoolVar(&f.DryRun, "dry-run", false, "")
 	})
 	if err != nil {
 		return err
 	}
-	r.Name = pos[0]
-	if err := errors.Join(checkName(r.Name), checkDelay(r.Delay)); err != nil {
-		return err
+	f.Name, f.To, f.Templates = pos[0], service.Split(to), map[string]string{}
+	for _, name := range f.To {
+		f.Templates[name] = parseTemplate(template)
 	}
-	if from == "" || to == "" {
-		return errors.New("a recipe needs --from <source> and --to <target>")
-	}
-	src, err := a.find(ctx, from)
+	r, err := a.service.CreateRecipe(ctx, f)
 	if err != nil {
-		return err
-	}
-	if src.Kind != kindGhost {
-		return fmt.Errorf("%s is not a source", from)
-	}
-	r.SourceID = src.ID
-	r.Filter = recipe.Filter{Tags: split(tags), ExcludeTags: split(exclude), Authors: split(authors)}
-	for _, name := range split(to) {
-		c, err := a.find(ctx, name)
-		if err != nil {
-			return err
-		}
-		tgt, err := a.newTarget(c)
-		if err != nil {
-			return err
-		}
-		tpl := tgt.DefaultTemplate()
-		if template != "" {
-			tpl = parseTemplate(template)
-		}
-		if err := tpl.Validate(); err != nil {
-			return err
-		}
-		r.Targets = append(r.Targets, store.RecipeTarget{ID: c.ID, Template: tpl})
-	}
-	if err := a.store.AddRecipe(ctx, r); err != nil {
 		return err
 	}
 	if r.DryRun {
 		fmt.Fprintf(a.out, "Saved in dry run: nothing is published. To go live: crossbits recipe set %s --mode live\n", r.Name)
 	} else {
-		fmt.Fprintf(a.out, "Saved and live: what %s publishes from now on goes to %s after %s. What it already had does not.\n", from, to, r.Delay)
-	}
-	return nil
-}
-
-func checkDelay(d time.Duration) error {
-	if d < 0 || d > maxDelay {
-		return errors.New("the delay must be between 0 and 24h")
+		fmt.Fprintf(a.out, "Saved and live: what %s publishes from now on goes to %s after %s. What it already had does not.\n", f.From, to, r.Delay)
 	}
 	return nil
 }
 
 // parseTemplate lets a template be written in one line.
-func parseTemplate(s string) recipe.Template {
-	return recipe.Template(strings.ReplaceAll(s, `\n`, "\n"))
-}
-
-func split(list string) []string {
-	return strings.FieldsFunc(list, func(r rune) bool { return r == ',' || r == ' ' })
-}
+func parseTemplate(s string) string { return strings.ReplaceAll(s, `\n`, "\n") }
 
 func (a *app) recipeList(ctx context.Context) error {
 	recipes, err := a.store.Recipes(ctx)
@@ -161,7 +116,7 @@ func mode(r store.Recipe) string {
 
 func state(r store.Recipe) string {
 	if r.Paused {
-		return "paused: " + r.PauseReason
+		return "paused: " + r.PauseReason.String()
 	}
 	return "running"
 }
@@ -183,35 +138,22 @@ func (a *app) recipeSet(ctx context.Context, r store.Recipe, args []string) erro
 	if len(given) == 0 {
 		return errUsage
 	}
-	// Everything is checked before anything is saved.
+	f := service.FormOf(r)
 	if given["delay"] {
-		if err := checkDelay(delay); err != nil {
-			return err
-		}
-	}
-	tpl := parseTemplate(template)
-	if given["template"] {
-		if err := tpl.Validate(); err != nil {
-			return err
-		}
-	}
-	if given["mode"] && mode != "live" && mode != "dry-run" {
-		return errors.New("the mode is live or dry-run")
-	}
-	if given["delay"] {
-		if err := a.store.SetDelay(ctx, r.ID, delay); err != nil {
-			return err
-		}
+		f.Delay = delay
 	}
 	if given["template"] {
-		if err := a.store.SetTemplate(ctx, r.ID, tpl); err != nil {
-			return err
+		for _, name := range f.To {
+			f.Templates[name] = parseTemplate(template)
 		}
 	}
 	if given["mode"] {
-		return a.store.SetDryRun(ctx, r.ID, mode == "dry-run")
+		if mode != "live" && mode != "dry-run" {
+			return errors.New("the mode is live or dry-run")
+		}
+		f.DryRun = mode == "dry-run"
 	}
-	return nil
+	return a.service.UpdateRecipe(ctx, r.ID, f)
 }
 
 func (a *app) recipeResume(ctx context.Context, r store.Recipe, args []string) error {
@@ -222,38 +164,22 @@ func (a *app) recipeResume(ctx context.Context, r store.Recipe, args []string) e
 	}); err != nil {
 		return err
 	}
-	n, err := a.store.CountPending(ctx, r.ID)
-	if err != nil {
-		return err
-	}
+	pending := service.AskPending
 	switch {
 	case send && discard:
 		return errUsage
-	case n > 0 && !send && !discard:
-		return fmt.Errorf("%d deliveries wait. Add --send-pending to publish them or --discard-pending to forget them", n)
+	case send:
+		pending = service.SendPending
 	case discard:
-		if _, err := a.store.CancelPending(ctx, r.ID, "discarded when the recipe was resumed"); err != nil {
-			return err
+		pending = service.DiscardPending
+	}
+	if err := a.service.ResumeRecipe(ctx, r, pending); err != nil {
+		if pending == service.AskPending {
+			return fmt.Errorf("%w (--send-pending or --discard-pending)", err)
 		}
+		return err
 	}
-	return a.store.Resume(ctx, r.ID, time.Now())
-}
-
-// sourceOf opens the source of a recipe.
-func (a *app) sourceOf(ctx context.Context, r store.Recipe) (source.Source, error) {
-	v, err := a.unlock(ctx)
-	if err != nil {
-		return nil, err
-	}
-	c, err := a.store.ConnectionByID(ctx, r.SourceID)
-	if err != nil {
-		return nil, err
-	}
-	secret, err := c.Secret(v)
-	if err != nil {
-		return nil, err
-	}
-	return a.newSource(c, secret)
+	return nil
 }
 
 func (a *app) test(ctx context.Context, args []string) error {
@@ -264,7 +190,7 @@ func (a *app) test(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	src, err := a.sourceOf(ctx, r)
+	src, err := a.service.SourceOf(ctx, r)
 	if err != nil {
 		return err
 	}
@@ -275,21 +201,12 @@ func (a *app) test(ctx context.Context, args []string) error {
 	if !r.Filter.Match(item) {
 		fmt.Fprintf(a.out, "The recipe's filter leaves out the latest item, %q.\n\n", item.Title)
 	}
-	for _, t := range r.Targets {
-		c, err := a.store.ConnectionByID(ctx, t.ID)
-		if err != nil {
-			return err
-		}
-		tgt, err := a.newTarget(c)
-		if err != nil {
-			return err
-		}
-		post, err := tgt.Render(item, t.Template)
-		if err != nil {
-			return err
-		}
-		fmt.Fprintf(a.out, "--- %s (%s), %d of %d characters ---\n%s\n\n", t.Name, c.Address,
-			recipe.Length(post.Text), tgt.Limits().MaxChars, post.Text)
+	previews, err := a.service.Preview(ctx, r, item)
+	if err != nil {
+		return err
+	}
+	for _, p := range previews {
+		fmt.Fprintf(a.out, "--- %s (%s), %d of %d characters ---\n%s\n\n", p.Target, p.Address, p.Length, p.Max, p.Text)
 	}
 	fmt.Fprintln(a.out, "Nothing was published.")
 	return nil
@@ -313,7 +230,7 @@ func (a *app) deliver(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	src, err := a.sourceOf(ctx, r)
+	src, err := a.service.SourceOf(ctx, r)
 	if err != nil {
 		return err
 	}
@@ -326,11 +243,7 @@ func (a *app) deliver(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	due := time.Now()
-	if !now {
-		due = due.Add(r.Delay)
-	}
-	created, err := a.store.Enqueue(ctx, r, item, true, time.Now(), due)
+	created, err := a.service.Deliver(ctx, r, item, now)
 	if err != nil {
 		return err
 	}
@@ -351,7 +264,7 @@ func (a *app) deliveries(ctx context.Context, args []string) error {
 	if _, err := flags(args, 0, func(fs *flag.FlagSet) { fs.IntVar(&limit, "limit", limit, "") }); err != nil {
 		return err
 	}
-	list, err := a.store.Deliveries(ctx, limit)
+	list, err := a.store.Deliveries(ctx, "", 0, limit)
 	if err != nil {
 		return err
 	}
@@ -362,7 +275,7 @@ func (a *app) deliveries(ctx context.Context, args []string) error {
 func (a *app) printDeliveries(list []store.Delivery) {
 	a.table("ID\tSTATE\tTARGET\tTITLE\tWHEN\tDETAILS", func(row func(...any)) {
 		for _, d := range list {
-			when, details := d.DueAt, d.Note
+			when, details := d.DueAt, d.Note.String()
 			if d.State == store.Sent {
 				when = d.SentAt
 				if d.RemoteURL != "" {
@@ -398,23 +311,11 @@ func (a *app) cancel(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	ok, err := a.store.Finish(ctx, d.ID, store.Pending, store.Cancelled, "by hand")
-	if err != nil {
+	if err := a.service.Cancel(ctx, d.ID); err != nil {
 		return err
-	}
-	if !ok {
-		return a.wrongState(ctx, d.ID, "only a pending delivery can be cancelled")
 	}
 	fmt.Fprintf(a.out, "Cancelled: %q does not go to %s.\n", d.Title, d.TargetName)
 	return nil
-}
-
-func (a *app) wrongState(ctx context.Context, id int64, rule string) error {
-	d, err := a.store.Delivery(ctx, id)
-	if err != nil {
-		return err
-	}
-	return fmt.Errorf("delivery %d is %s: %s", id, d.State, rule)
 }
 
 func (a *app) retry(ctx context.Context, args []string) error {
@@ -426,24 +327,11 @@ func (a *app) retry(ctx context.Context, args []string) error {
 	if _, err := flags(args, 1, func(fs *flag.FlagSet) { fs.BoolVar(&notPublished, "not-published", false, "") }); err != nil {
 		return err
 	}
-	switch d.State {
-	case store.Failed, store.Cancelled, store.Expired, store.DryRun:
-	case store.Doubtful:
-		if !notPublished {
-			return fmt.Errorf("it may already be on %s. Look there first and add --not-published if it is not", d.TargetName)
+	if err := a.service.Retry(ctx, d, notPublished); err != nil {
+		if d.State == store.Doubtful && !notPublished {
+			return fmt.Errorf("%w (--not-published)", err)
 		}
-	default:
-		return a.wrongState(ctx, d.ID, "there is nothing to retry")
-	}
-	if d.RecipeID == 0 {
-		return errors.New("its recipe was removed")
-	}
-	ok, err := a.store.Requeue(ctx, d, time.Now())
-	if err != nil {
 		return err
-	}
-	if !ok {
-		return a.wrongState(ctx, d.ID, "it changed while you were asking")
 	}
 	fmt.Fprintf(a.out, "%q goes to %s now.\n", d.Title, d.TargetName)
 	return nil
@@ -454,11 +342,17 @@ func (a *app) markSent(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	ok, err := a.store.SettleSent(ctx, d.ID, time.Now())
-	if err == nil && !ok {
-		return a.wrongState(ctx, d.ID, "only a doubtful delivery needs this")
+	return a.service.MarkSent(ctx, d.ID)
+}
+
+// pause stops or lets go every recipe at once.
+func (a *app) pause(paused bool) func(context.Context, []string) error {
+	return func(ctx context.Context, args []string) error {
+		if len(args) > 0 {
+			return errUsage
+		}
+		return queue.SetPaused(ctx, a.store, paused)
 	}
-	return err
 }
 
 func (a *app) status(ctx context.Context, args []string) error {
@@ -470,6 +364,13 @@ func (a *app) status(ctx context.Context, args []string) error {
 		return err
 	}
 	fmt.Fprintf(a.out, "Service last seen: %s\n\n", date(beat))
+	paused, err := queue.Paused(ctx, a.store)
+	if err != nil {
+		return err
+	}
+	if paused {
+		fmt.Fprint(a.out, "Everything is paused: nothing is published until `crossbits resume`\n\n")
+	}
 	if err := a.recipeList(ctx); err != nil {
 		return err
 	}

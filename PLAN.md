@@ -2,7 +2,7 @@
 
 Servicio propio que detecta cuando se publica algo (un post de Ghost, una entrada RSS, un webhook) y lo publica en Telegram, LinkedIn y otras redes. Un binario en Go, una base SQLite y una imagen de Docker.
 
-Estado: **fase 1 construida y probada en @gymder**. Falta ver salir solo un post nuevo. Plan escrito el 25 de diciembre de 2026.
+Estado: **fase 1 construida y probada en @gymder**, y panel de la fase 2 construido. Falta ver salir solo un post nuevo, y LinkedIn. Plan escrito el 25 de diciembre de 2026.
 
 ## 1. Resumen
 
@@ -128,7 +128,9 @@ internal/queue/     entregas, reintentos y límites
 internal/store/     SQLite y migraciones
 internal/vault/     cifrado de credenciales
 internal/safehttp/  cliente HTTP único para todas las salidas
+internal/service/   acciones comunes de los comandos y el panel
 internal/panel/     páginas del panel
+internal/text/      textos en inglés y español
 ```
 
 Añadir una red es escribir un archivo que cumpla esta interfaz, con sus pruebas:
@@ -246,13 +248,14 @@ Cada fase termina con algo que se puede usar.
 - Pedir la aprobación de la página de empresa cuanto antes. El panel no depende de ella y puede salir primero.
 - Panel por túnel: conexiones, recetas con vista previa por red, historial, pausa general y aviso cuando LinkedIn vaya a caducar.
 - *Hecho cuando:* un post real de Tecnonucleous sale en Telegram y LinkedIn y se puede cancelar en el margen.
+- *Estado (25-12-2026):* panel construido, en español e inglés. LinkedIn espera la aprobación de la página de empresa.
 
 **Fase 3. Genérico**
 - Fuentes RSS y webhook firmado, destino webhook y aprobación desde Telegram.
 - *Hecho cuando:* otro proyecto, por ejemplo TapBits o los lanzamientos de GitHub, lo usa sin tocar código.
 
 **Fase 4. Versión 1.0 pública**
-- Bluesky, Mastodon y Discord. Panel en español e inglés, documentación e imagen para amd64 y arm64.
+- Bluesky, Mastodon y Discord. Documentación e imagen para amd64 y arm64.
 - *Hecho cuando:* alguien que no soy yo lo instala siguiendo el README.
 
 **Fase 5. Según haga falta**
@@ -285,7 +288,7 @@ Tomadas por Daniel el 25-12-2026.
 
 ## 12. Para seguir en una conversación nueva
 
-> Lee `PLAN.md` entero y el `README.md`. La fase 1 está construida. Vamos a hacer la fase 2. No publiques en ningún canal real sin preguntarme.
+> Lee `PLAN.md` entero y el `README.md`. La fase 1 y el panel están construidos. Falta LinkedIn de la fase 2. No publiques en ningún canal real sin preguntarme.
 
 ## Archivos
 

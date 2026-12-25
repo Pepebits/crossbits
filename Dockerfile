@@ -16,6 +16,7 @@ COPY --from=build /out/crossbits /usr/local/bin/crossbits
 COPY --from=build --chown=65532:65532 /out/data /data
 USER 65532:65532
 VOLUME /data
+EXPOSE 8790
 HEALTHCHECK --interval=2m --timeout=10s --start-period=30s CMD ["crossbits", "healthcheck"]
 ENTRYPOINT ["crossbits"]
 CMD ["serve"]

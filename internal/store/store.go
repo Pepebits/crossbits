@@ -11,20 +11,22 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	_ "modernc.org/sqlite"
 
 	"github.com/Pepebits/crossbits/internal/recipe"
 	"github.com/Pepebits/crossbits/internal/source"
+	"github.com/Pepebits/crossbits/internal/text"
 	"github.com/Pepebits/crossbits/internal/vault"
 )
 
 const fileName = "crossbits.db"
 
 var (
-	ErrNotFound = errors.New("not found")
-	ErrExists   = errors.New("that name is already in use")
+	ErrNotFound = text.Errorf("not found")
+	ErrExists   = text.Errorf("that name is already in use")
 )
 
 // Each entry takes the schema one version further. Never edit one that was released: add another.
@@ -91,6 +93,13 @@ CREATE TABLE notices (
 	text       TEXT NOT NULL,
 	alerted    INTEGER NOT NULL DEFAULT 0
 ) STRICT;
+`, `
+CREATE TABLE sessions (
+	hash       BLOB PRIMARY KEY,
+	kind       TEXT NOT NULL CHECK (kind IN ('link', 'session')),
+	expires_at INTEGER NOT NULL
+) STRICT;
+ALTER TABLE recipe_targets ADD COLUMN since INTEGER NOT NULL DEFAULT 0;
 `}
 
 type Store struct {
@@ -269,7 +278,7 @@ func (s *Store) RemoveConnection(ctx context.Context, id int64) error {
 			return err
 		}
 		if used > 0 {
-			return errors.New("a recipe uses it: remove the recipe first")
+			return text.Errorf("a recipe uses it: remove the recipe first")
 		}
 		_, err := tx.ExecContext(ctx, "DELETE FROM connections WHERE id = ?", id)
 		return err
@@ -307,6 +316,7 @@ type RecipeTarget struct {
 	ID       int64
 	Name     string
 	Template recipe.Template
+	Since    time.Time // a target added later does not get what was published before
 }
 
 type Recipe struct {
@@ -318,7 +328,7 @@ type Recipe struct {
 	Delay       time.Duration
 	DryRun      bool
 	Paused      bool
-	PauseReason string
+	PauseReason text.Message
 	Since       time.Time // what was published before counts as already seen
 	BurstSince  time.Time // the burst count starts here, so resuming a recipe clears it
 	Targets     []RecipeTarget
@@ -357,9 +367,9 @@ const recipeQuery = `SELECT r.id, r.name, r.source_id, c.name, r.filter, r.delay
 	r.since, r.burst_since FROM recipes r JOIN connections c ON c.id = r.source_id`
 
 func scanRecipe(row interface{ Scan(...any) error }) (r Recipe, err error) {
-	var filter string
+	var filter, reason string
 	var delay, since, burst int64
-	if err = row.Scan(&r.ID, &r.Name, &r.SourceID, &r.SourceName, &filter, &delay, &r.DryRun, &r.Paused, &r.PauseReason,
+	if err = row.Scan(&r.ID, &r.Name, &r.SourceID, &r.SourceName, &filter, &delay, &r.DryRun, &r.Paused, &reason,
 		&since, &burst); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			err = ErrNotFound
@@ -367,12 +377,15 @@ func scanRecipe(row interface{ Scan(...any) error }) (r Recipe, err error) {
 		return r, err
 	}
 	r.Delay, r.Since, r.BurstSince = time.Duration(delay)*time.Millisecond, at(since), at(burst)
+	r.PauseReason = text.Decode(reason)
 	err = json.Unmarshal([]byte(filter), &r.Filter)
 	return r, err
 }
 
 func scanRecipeTarget(row interface{ Scan(...any) error }) (t RecipeTarget, err error) {
-	err = row.Scan(&t.ID, &t.Name, &t.Template)
+	var since int64
+	err = row.Scan(&t.ID, &t.Name, &t.Template, &since)
+	t.Since = at(since)
 	return t, err
 }
 
@@ -395,29 +408,71 @@ func (s *Store) Recipe(ctx context.Context, name string) (Recipe, error) {
 }
 
 func (s *Store) loadTargets(ctx context.Context, r *Recipe) (err error) {
-	r.Targets, err = list(ctx, s.db, scanRecipeTarget, `SELECT c.id, c.name, t.template FROM recipe_targets t
+	r.Targets, err = list(ctx, s.db, scanRecipeTarget, `SELECT c.id, c.name, t.template, t.since FROM recipe_targets t
 		JOIN connections c ON c.id = t.target_id WHERE t.recipe_id = ? ORDER BY c.id`, r.ID)
 	return err
 }
 
-func (s *Store) SetDryRun(ctx context.Context, recipeID int64, dryRun bool) error {
-	_, err := s.db.ExecContext(ctx, "UPDATE recipes SET dry_run = ? WHERE id = ?", dryRun, recipeID)
-	return err
+func (s *Store) RecipeByID(ctx context.Context, id int64) (Recipe, error) {
+	r, err := scanRecipe(s.db.QueryRowContext(ctx, recipeQuery+" WHERE r.id = ?", id))
+	if err == nil {
+		err = s.loadTargets(ctx, &r)
+	}
+	return r, err
 }
 
-func (s *Store) SetDelay(ctx context.Context, recipeID int64, delay time.Duration) error {
-	_, err := s.db.ExecContext(ctx, "UPDATE recipes SET delay_ms = ? WHERE id = ?", delay.Milliseconds(), recipeID)
-	return err
-}
-
-func (s *Store) SetTemplate(ctx context.Context, recipeID int64, tpl recipe.Template) error {
-	_, err := s.db.ExecContext(ctx, "UPDATE recipe_targets SET template = ? WHERE recipe_id = ?", string(tpl), recipeID)
-	return err
+// UpdateRecipe saves everything but the source and the pause. What the recipe did not publish before the
+// change is not new because of it: a target that is added, or another filter, only count from now on.
+func (s *Store) UpdateRecipe(ctx context.Context, r Recipe, now time.Time) error {
+	filter, err := json.Marshal(r.Filter)
+	if err != nil {
+		return err
+	}
+	return s.tx(ctx, func(tx *sql.Tx) error {
+		var used int
+		if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM recipes WHERE name = ? AND id <> ?", r.Name, r.ID).Scan(&used); err != nil {
+			return err
+		}
+		if used > 0 {
+			return ErrExists
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE recipes SET since = CASE WHEN filter = ?1 THEN since ELSE ?2 END,
+			name = ?3, filter = ?1, delay_ms = ?4, dry_run = ?5 WHERE id = ?6`,
+			string(filter), ms(now), r.Name, r.Delay.Milliseconds(), r.DryRun, r.ID); err != nil {
+			return err
+		}
+		old, err := list(ctx, tx, scanRecipeTarget, `SELECT c.id, c.name, t.template, t.since FROM recipe_targets t
+			JOIN connections c ON c.id = t.target_id WHERE t.recipe_id = ?`, r.ID)
+		if err != nil {
+			return err
+		}
+		for _, o := range old {
+			if slices.ContainsFunc(r.Targets, func(t RecipeTarget) bool { return t.ID == o.ID }) {
+				continue
+			}
+			if _, err := tx.ExecContext(ctx, "DELETE FROM recipe_targets WHERE recipe_id = ? AND target_id = ?", r.ID, o.ID); err != nil {
+				return err
+			}
+			if _, err := tx.ExecContext(ctx, `UPDATE deliveries SET state = 'cancelled', note = ?
+				WHERE recipe_id = ? AND target_id = ? AND state = 'pending'`,
+				text.New("the recipe does not publish there any more").Encode(), r.ID, o.ID); err != nil {
+				return err
+			}
+		}
+		for _, t := range r.Targets {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO recipe_targets (recipe_id, target_id, template, since) VALUES (?, ?, ?, ?)
+				ON CONFLICT (recipe_id, target_id) DO UPDATE SET template = excluded.template`,
+				r.ID, t.ID, string(t.Template), ms(now)); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 // Pause reports whether the recipe was running.
-func (s *Store) Pause(ctx context.Context, recipeID int64, reason string) (bool, error) {
-	return changed(s.db.ExecContext(ctx, "UPDATE recipes SET paused = 1, pause_reason = ? WHERE id = ? AND paused = 0", reason, recipeID))
+func (s *Store) Pause(ctx context.Context, recipeID int64, reason text.Message) (bool, error) {
+	return changed(s.db.ExecContext(ctx, "UPDATE recipes SET paused = 1, pause_reason = ? WHERE id = ? AND paused = 0", reason.Encode(), recipeID))
 }
 
 func (s *Store) Resume(ctx context.Context, recipeID int64, now time.Time) error {
@@ -428,8 +483,8 @@ func (s *Store) Resume(ctx context.Context, recipeID int64, now time.Time) error
 // RemoveRecipe keeps the history, so another recipe never publishes the same item on the same target again.
 func (s *Store) RemoveRecipe(ctx context.Context, recipeID int64) error {
 	return s.tx(ctx, func(tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, `UPDATE deliveries SET state = 'cancelled', note = 'the recipe was removed'
-			WHERE recipe_id = ? AND state = 'pending'`, recipeID); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE deliveries SET state = 'cancelled', note = ?
+			WHERE recipe_id = ? AND state = 'pending'`, text.New("the recipe was removed").Encode(), recipeID); err != nil {
 			return err
 		}
 		_, err := tx.ExecContext(ctx, "DELETE FROM recipes WHERE id = ?", recipeID)
@@ -461,7 +516,7 @@ type Delivery struct {
 	DueAt       time.Time
 	SentAt      time.Time
 	RemoteURL   string
-	Note        string
+	Note        text.Message
 	RecipeID    int64
 	SourceID    int64
 	TargetID    int64
@@ -477,8 +532,10 @@ const deliveryQuery = `SELECT d.id, d.state, d.manual, d.attempts, d.due_at, coa
 
 func scanDelivery(row interface{ Scan(...any) error }) (d Delivery, err error) {
 	var due, sent, published int64
-	err = row.Scan(&d.ID, &d.State, &d.Manual, &d.Attempts, &due, &sent, &d.RemoteURL, &d.Note,
+	var note string
+	err = row.Scan(&d.ID, &d.State, &d.Manual, &d.Attempts, &due, &sent, &d.RemoteURL, &note,
 		&d.RecipeID, &d.SourceID, &d.TargetID, &d.TargetName, &d.ExternalID, &d.Title, &published)
+	d.Note = text.Decode(note)
 	d.DueAt, d.SentAt, d.PublishedAt = at(due), at(sent), at(published)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = ErrNotFound
@@ -486,8 +543,13 @@ func scanDelivery(row interface{ Scan(...any) error }) (d Delivery, err error) {
 	return d, err
 }
 
-func (s *Store) Deliveries(ctx context.Context, limit int) ([]Delivery, error) {
-	return list(ctx, s.db, scanDelivery, deliveryQuery+"ORDER BY d.id DESC LIMIT ?", limit)
+// Deliveries returns the newest first. An empty state means all of them, and before continues an earlier page.
+func (s *Store) Deliveries(ctx context.Context, state State, before int64, limit int) ([]Delivery, error) {
+	if before <= 0 {
+		before = 1 << 62
+	}
+	return list(ctx, s.db, scanDelivery, deliveryQuery+"WHERE d.id < ? AND (? = '' OR d.state = ?) ORDER BY d.id DESC LIMIT ?",
+		before, string(state), string(state), limit)
 }
 
 func (s *Store) DeliveriesIn(ctx context.Context, state State) ([]Delivery, error) {
@@ -556,13 +618,13 @@ func (s *Store) FinishSent(ctx context.Context, id int64, now time.Time, remoteU
 }
 
 // Finish ends a delivery that is in from.
-func (s *Store) Finish(ctx context.Context, id int64, from, to State, note string) (bool, error) {
-	return s.move(ctx, id, from, "state = ?, note = ?", string(to), note)
+func (s *Store) Finish(ctx context.Context, id int64, from, to State, note text.Message) (bool, error) {
+	return s.move(ctx, id, from, "state = ?, note = ?", string(to), note.Encode())
 }
 
 // Postpone leaves a delivery waiting until due.
-func (s *Store) Postpone(ctx context.Context, id int64, from State, due time.Time, note string) (bool, error) {
-	return s.move(ctx, id, from, "state = 'pending', due_at = ?, note = ?", ms(due), note)
+func (s *Store) Postpone(ctx context.Context, id int64, from State, due time.Time, note text.Message) (bool, error) {
+	return s.move(ctx, id, from, "state = 'pending', due_at = ?, note = ?", ms(due), note.Encode())
 }
 
 // Requeue is a person's order to publish something that had ended without being published.
@@ -572,11 +634,11 @@ func (s *Store) Requeue(ctx context.Context, d Delivery, now time.Time) (bool, e
 
 // SettleSent is a person's word that a doubtful delivery was published.
 func (s *Store) SettleSent(ctx context.Context, id int64, now time.Time) (bool, error) {
-	return s.move(ctx, id, Doubtful, "state = 'sent', sent_at = ?, note = 'checked by hand'", ms(now))
+	return s.move(ctx, id, Doubtful, "state = 'sent', sent_at = ?, note = ?", ms(now), text.New("checked by hand").Encode())
 }
 
-func (s *Store) CancelPending(ctx context.Context, recipeID int64, note string) (int64, error) {
-	res, err := s.db.ExecContext(ctx, "UPDATE deliveries SET state = 'cancelled', note = ? WHERE recipe_id = ? AND state = 'pending'", note, recipeID)
+func (s *Store) CancelPending(ctx context.Context, recipeID int64, note text.Message) (int64, error) {
+	res, err := s.db.ExecContext(ctx, "UPDATE deliveries SET state = 'cancelled', note = ? WHERE recipe_id = ? AND state = 'pending'", note.Encode(), recipeID)
 	if err != nil {
 		return 0, err
 	}
@@ -612,27 +674,62 @@ func (s *Store) SentTo(ctx context.Context, targetID int64, since time.Time) ([]
 	}, "SELECT sent_at FROM deliveries WHERE target_id = ? AND state = 'sent' AND sent_at >= ? ORDER BY sent_at", targetID, ms(since))
 }
 
+// ---------- access to the panel ----------
+
+// AddLink saves the hash of a link that opens the panel once.
+func (s *Store) AddLink(ctx context.Context, hash []byte, expires time.Time) error {
+	_, err := s.db.ExecContext(ctx, "INSERT INTO sessions (hash, kind, expires_at) VALUES (?, 'link', ?)", hash, ms(expires))
+	return err
+}
+
+// UseLink trades a link for a session. It reports whether the link was good, and nobody can use it again.
+func (s *Store) UseLink(ctx context.Context, link, session []byte, now, expires time.Time) (ok bool, err error) {
+	err = s.tx(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, "DELETE FROM sessions WHERE expires_at <= ?", ms(now)); err != nil {
+			return err
+		}
+		if ok, err = changed(tx.ExecContext(ctx, "DELETE FROM sessions WHERE hash = ? AND kind = 'link'", link)); err != nil || !ok {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, "INSERT INTO sessions (hash, kind, expires_at) VALUES (?, 'session', ?)", session, ms(expires))
+		return err
+	})
+	return ok && err == nil, err
+}
+
+func (s *Store) ValidSession(ctx context.Context, hash []byte, now time.Time) (bool, error) {
+	var n int
+	err := s.db.QueryRowContext(ctx, "SELECT count(*) FROM sessions WHERE hash = ? AND kind = 'session' AND expires_at > ?", hash, ms(now)).Scan(&n)
+	return n == 1, err
+}
+
+func (s *Store) EndSession(ctx context.Context, hash []byte) error {
+	_, err := s.db.ExecContext(ctx, "DELETE FROM sessions WHERE hash = ?", hash)
+	return err
+}
+
 // ---------- notices ----------
 
 type Notice struct {
 	ID        int64
 	CreatedAt time.Time
-	Text      string
+	Text      text.Message
 }
 
 func scanNotice(row interface{ Scan(...any) error }) (n Notice, err error) {
 	var created int64
-	err = row.Scan(&n.ID, &created, &n.Text)
-	n.CreatedAt = at(created)
+	var body string
+	err = row.Scan(&n.ID, &created, &body)
+	n.CreatedAt, n.Text = at(created), text.Decode(body)
 	return n, err
 }
 
-func (s *Store) AddNotice(ctx context.Context, text string) error {
+func (s *Store) AddNotice(ctx context.Context, notice text.Message) error {
 	now := time.Now()
 	if _, err := s.db.ExecContext(ctx, "DELETE FROM notices WHERE created_at < ?", ms(now.AddDate(0, 0, -90))); err != nil {
 		return err
 	}
-	_, err := s.db.ExecContext(ctx, "INSERT INTO notices (created_at, text) VALUES (?, ?)", ms(now), text)
+	_, err := s.db.ExecContext(ctx, "INSERT INTO notices (created_at, text) VALUES (?, ?)", ms(now), notice.Encode())
 	return err
 }
 

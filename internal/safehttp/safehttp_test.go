@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Pepebits/crossbits/internal/text"
 )
 
 func TestIsPublic(t *testing.T) {
@@ -94,5 +96,23 @@ func TestResponses(t *testing.T) {
 	}
 	if _, err := do(c, "https://bad host/secret"); err == nil || strings.Contains(err.Error(), "secret") {
 		t.Errorf("invalid URL: %v", err)
+	}
+}
+
+func TestErrorsForAPerson(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/cut", func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) })
+	mux.HandleFunc("/slow", func(_ http.ResponseWriter, r *http.Request) { <-r.Context().Done() })
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	c := New(Options{AllowLocal: true, Timeout: 200 * time.Millisecond})
+	for url, want := range map[string]string{
+		srv.URL + "/cut": "127.0.0.1: se cortó la conexión", srv.URL + "/slow": "127.0.0.1: no respondió a tiempo",
+		"http://127.0.0.1:1/": "127.0.0.1: no se ha podido conectar", "http:///x": "request: dirección no válida",
+	} {
+		_, err := do(c, url)
+		if got := text.ErrorIn(text.Spanish, err); got != want {
+			t.Errorf("%s: %q", url, got)
+		}
 	}
 }

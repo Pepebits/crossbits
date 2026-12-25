@@ -1,0 +1,14 @@
+{{define "when"}}<time datetime="{{iso .}}">{{utc .}}</time>{{end}}
+
+{{define "badge"}}<span class="badge {{.}}">{{state .}}</span>{{end}}
+
+{{/* What a person can do with a delivery. The dot is the delivery, on the summary. */}}
+{{define "decide"}}
+{{- if eq .State "pending"}}<form method="post" action="/deliveries/{{.ID}}/cancel"><button class="button">{{t "Cancel"}}</button></form>{{end}}
+{{- if eq .State "doubtful"}}
+<form method="post" action="/deliveries/{{.ID}}/sent"><button class="button primary">{{t "It is there"}}</button></form>
+<form method="post" action="/deliveries/{{.ID}}/retry" data-confirm="{{t "Have you looked in %s and is it not there? It is going to be published again." .TargetName}}" data-yes="{{t "Publish again"}}"><input type="hidden" name="not_published" value="yes"><button class="button">{{t "It is not there"}}</button></form>{{end}}
+{{- if eq .State "failed"}}
+<form method="post" action="/deliveries/{{.ID}}/retry"><button class="button primary">{{t "Try again"}}</button></form>
+<form method="post" action="/deliveries/{{.ID}}/dismiss"><button class="button">{{t "Dismiss"}}</button></form>{{end}}
+{{- end}}

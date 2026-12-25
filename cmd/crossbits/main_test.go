@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -27,7 +28,8 @@ const (
 func TestMain(m *testing.M) {
 	if telegram := os.Getenv("CROSSBITS_TEST_TELEGRAM"); telegram != "" {
 		a := &app{out: os.Stdout, errOut: os.Stderr, in: os.Stdin, dir: os.Getenv("CROSSBITS_DATA"),
-			keyFile: os.Getenv("CROSSBITS_KEY_FILE"), telegram: telegram, allowLocal: true, tick: 20 * time.Millisecond}
+			keyFile: os.Getenv("CROSSBITS_KEY_FILE"), telegram: telegram, allowLocal: true, tick: 20 * time.Millisecond,
+			panel: env("CROSSBITS_PANEL", "off"), panelURL: "http://127.0.0.1:8790"}
 		ctx, stop := signalContext()
 		defer stop()
 		os.Exit(a.main(ctx, os.Args[1:]))
@@ -51,6 +53,10 @@ type world struct {
 
 func newWorld(t *testing.T) *world {
 	t.Parallel()
+	return newWorldNow(t)
+}
+
+func newWorldNow(t *testing.T) *world {
 	w := &world{t: t, dir: t.TempDir()}
 	w.key = filepath.Join(t.TempDir(), "key")
 	w.writeKey(1)
@@ -64,8 +70,13 @@ func newWorld(t *testing.T) *world {
 			fmt.Fprint(rw, `{"errors":[{"message":"Unknown Content API Key","type":"UnauthorizedError"}]}`)
 			return
 		}
-		if r.PathValue("id") != "" && hook != nil {
-			hook()
+		if id := strings.Trim(r.PathValue("id"), "/"); id != "" {
+			if hook != nil {
+				hook()
+			}
+			posts = slices.DeleteFunc(posts, func(p map[string]any) bool { return p["id"] != id })
+		} else if strings.HasSuffix(r.URL.Query().Get("order"), "desc") {
+			slices.Reverse(posts)
 		}
 		json.NewEncoder(rw).Encode(map[string]any{"posts": posts})
 	})

@@ -1,0 +1,16 @@
+{{define "title"}}{{t "Connections"}}{{end}}
+{{define "actions"}}<div class="row"><a class="button primary" href="/connect/ghost">{{t "Add a Ghost blog"}}</a><a class="button primary" href="/connect/telegram">{{t "Add a Telegram channel"}}</a></div>{{end}}
+{{define "content"}}
+<p class="muted">{{t "Credentials are saved encrypted. The panel only shows their last 4 characters."}}</p>
+{{if .Data}}<ul class="cards">{{range .Data}}
+<li class="card"><div class="row spread"><h2>{{.Name}}</h2><span class="badge">{{if .Source}}{{t "Source"}}{{else}}{{t "Target"}}{{end}}</span></div>
+<dl><dt>{{if .Source}}Ghost{{else}}Telegram{{end}}</dt><dd>{{.Address}}</dd><dt>{{t "Credential"}}</dt><dd><code>{{.Hint}}</code></dd></dl>
+<div class="row"><form method="post" action="/connections/{{.ID}}/check"><button class="button">{{t "Test it"}}</button></form>
+<a class="button" href="/connections/{{.ID}}/secret">{{t "Change the credential"}}</a>
+<form method="post" action="/connections/{{.ID}}/remove" data-confirm="{{t "Remove %s and its credential?" .Name}}" data-yes="{{t "Remove"}}"><button class="button danger">{{t "Remove"}}</button></form></div></li>{{end}}</ul>
+<form method="post" action="/alerts" class="card form"><h2>{{t "Notices"}}</h2>
+<div class="field"><label for="target">{{t "Send the notices to a chat too"}}</label><select id="target" name="target" aria-describedby="alerts-hint"><option value="">{{t "No, only in the panel"}}</option>{{range .Data}}{{if not .Source}}<option value="{{.Name}}"{{if .Alerts}} selected{{end}}>{{.Name}} · {{.Address}}</option>{{end}}{{end}}</select>
+<p class="hint" id="alerts-hint">{{t "Use a private chat with a bot. They are not for your readers."}}</p></div>
+<div class="row"><button class="button">{{t "Save"}}</button></div></form>
+{{else}}<div class="card"><p>{{t "There are no connections yet. Start with your blog."}}</p></div>{{end}}
+{{end}}

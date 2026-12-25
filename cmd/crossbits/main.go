@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
+	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -17,9 +19,10 @@ import (
 	"text/tabwriter"
 	"time"
 
+	"github.com/Pepebits/crossbits/internal/panel"
 	"github.com/Pepebits/crossbits/internal/queue"
 	"github.com/Pepebits/crossbits/internal/safehttp"
-	"github.com/Pepebits/crossbits/internal/source"
+	"github.com/Pepebits/crossbits/internal/service"
 	"github.com/Pepebits/crossbits/internal/store"
 	"github.com/Pepebits/crossbits/internal/target"
 	"github.com/Pepebits/crossbits/internal/vault"
@@ -32,6 +35,8 @@ const usage = `CrossBits publishes on other networks what is new on your blog.
 
   crossbits serve                         run the service
   crossbits status                        show how everything is going
+  crossbits login                         get a link that opens the panel once
+  crossbits pause | resume                stop every publication, or let them go on
   crossbits healthcheck                   fail when the service is not working
 
   crossbits connection add ghost <name> --url https://example.com
@@ -71,6 +76,7 @@ func main() {
 	a := &app{
 		out: os.Stdout, errOut: os.Stderr, in: os.Stdin,
 		dir: env("CROSSBITS_DATA", "/data"), keyFile: env("CROSSBITS_KEY_FILE", "/run/secrets/crossbits_key"),
+		panel: env("CROSSBITS_PANEL", ":8790"), panelURL: env("CROSSBITS_PANEL_URL", "http://127.0.0.1:8790"),
 		telegram: target.TelegramAPI, tick: 5 * time.Second,
 	}
 	os.Exit(a.main(ctx, os.Args[1:]))
@@ -91,14 +97,16 @@ type app struct {
 	out, errOut  io.Writer
 	in           *os.File
 	dir, keyFile string
+	panel        string // the address it listens on, or "off"
+	panelURL     string // how a browser reaches it, usually through an SSH tunnel
 
 	// Only tests change these, to use their fake servers.
 	telegram   string
 	allowLocal bool
 	tick       time.Duration
 
-	http  *safehttp.Client
-	store *store.Store
+	store   *store.Store
+	service *service.Service
 }
 
 var errUsage = errors.New("usage")
@@ -124,7 +132,6 @@ func (a *app) run(ctx context.Context, args []string) (err error) {
 	if len(args) == 0 {
 		return errUsage
 	}
-	a.http = safehttp.New(safehttp.Options{UserAgent: "CrossBits/" + version, AllowLocal: a.allowLocal})
 	switch args[0] {
 	case "help", "-h", "--help":
 		fmt.Fprint(a.out, usage)
@@ -137,6 +144,7 @@ func (a *app) run(ctx context.Context, args []string) (err error) {
 		"serve": a.serve, "status": a.status, "healthcheck": a.healthcheck, "connection": a.connection,
 		"recipe": a.recipe, "test": a.test, "deliver": a.deliver, "deliveries": a.deliveries, "cancel": a.cancel,
 		"retry": a.retry, "mark-sent": a.markSent, "alerts": a.alerts, "key": a.key, "backup": a.backup,
+		"pause": a.pause(true), "resume": a.pause(false), "login": a.login,
 	}
 	command := commands[args[0]]
 	if command == nil {
@@ -145,6 +153,8 @@ func (a *app) run(ctx context.Context, args []string) (err error) {
 	if a.store, err = store.Open(ctx, a.dir); err != nil {
 		return err
 	}
+	a.service = &service.Service{Store: a.store, TelegramAPI: a.telegram, Vault: a.unlock,
+		HTTP: safehttp.New(safehttp.Options{UserAgent: "CrossBits/" + version, AllowLocal: a.allowLocal})}
 	return command(ctx, args[1:])
 }
 
@@ -155,25 +165,6 @@ func (a *app) unlock(ctx context.Context) (*vault.Vault, error) {
 		return nil, err
 	}
 	return v, a.store.Unlock(ctx, v)
-}
-
-const (
-	kindGhost    = "ghost"
-	kindTelegram = "telegram"
-)
-
-func (a *app) newSource(c store.Connection, secret vault.Secret) (source.Source, error) {
-	if c.Kind != kindGhost {
-		return nil, fmt.Errorf("%s is not a source", c.Name)
-	}
-	return source.NewGhost(a.http, c.Address, secret), nil
-}
-
-func (a *app) newTarget(c store.Connection) (target.Target, error) {
-	if c.Kind != kindTelegram {
-		return nil, fmt.Errorf("%s is not a target", c.Name)
-	}
-	return target.NewTelegram(a.http, a.telegram, c.Address), nil
 }
 
 func (a *app) serve(ctx context.Context, args []string) error {
@@ -194,10 +185,58 @@ func (a *app) serve(ctx context.Context, args []string) error {
 	}
 	log := slog.New(slog.NewTextHandler(a.errOut, nil))
 	log.Info("CrossBits started", "version", version)
-	e := &queue.Engine{Store: a.store, Vault: v, Log: log, Now: time.Now, Source: a.newSource, Target: a.newTarget, Tick: a.tick}
+	stopPanel, err := a.startPanel(v, log)
+	if err != nil {
+		return err
+	}
+	defer stopPanel()
+	e := &queue.Engine{Store: a.store, Vault: v, Log: log, Now: time.Now, Source: a.service.Source, Target: a.service.Target, Tick: a.tick}
 	err = e.Run(ctx)
 	log.Info("CrossBits stopped")
 	return err
+}
+
+// startPanel serves the panel until the returned function is called.
+func (a *app) startPanel(v *vault.Vault, log *slog.Logger) (func(), error) {
+	if a.panel == "off" {
+		return func() {}, nil
+	}
+	s := *a.service
+	s.Vault = func(context.Context) (*vault.Vault, error) { return v, nil }
+	l, err := net.Listen("tcp", a.panel)
+	if err != nil {
+		return nil, fmt.Errorf("panel: %w", err)
+	}
+	srv := &http.Server{
+		Handler: panel.New(&s, log, version), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second,
+		WriteTimeout: time.Minute, IdleTimeout: time.Minute, MaxHeaderBytes: 32 << 10,
+		ErrorLog: slog.NewLogLogger(log.Handler(), slog.LevelWarn),
+	}
+	go func() {
+		if err := srv.Serve(l); !errors.Is(err, http.ErrServerClosed) {
+			log.Error("the panel stopped", "error", err)
+		}
+	}()
+	log.Info("panel ready", "address", l.Addr().String())
+	return func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		srv.Shutdown(ctx)
+	}, nil
+}
+
+func (a *app) login(ctx context.Context, args []string) error {
+	if len(args) > 0 {
+		return errUsage
+	}
+	code, err := a.service.NewLink(ctx)
+	if err != nil {
+		return err
+	}
+	// After # the browser keeps the code to itself: it is in no request line and in no log.
+	fmt.Fprintf(a.out, "%s/login#%s\n", strings.TrimRight(a.panelURL, "/"), code)
+	fmt.Fprintf(a.errOut, "It works once, during the next %d minutes.\n", int(service.LinkLife.Minutes()))
+	return nil
 }
 
 // lock stops a second service on the same data. The system releases it when the process ends, however it ends.

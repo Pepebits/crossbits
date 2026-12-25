@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -13,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Pepebits/crossbits/internal/safehttp"
+	"github.com/Pepebits/crossbits/internal/text"
 	"github.com/Pepebits/crossbits/internal/vault"
 )
 
@@ -38,7 +38,7 @@ type Ghost struct {
 // ValidGhostKey tells a Content API key from anything else, such as an Admin API key, which could write.
 func ValidGhostKey(key vault.Secret) error {
 	if !ghostKey.MatchString(key.Reveal()) {
-		return errors.New("a Ghost Content API key has 26 characters, 0-9 and a-f (the Admin API key is not valid here)")
+		return text.Errorf("a Ghost Content API key has 26 characters, 0-9 and a-f (the Admin API key is not valid here)")
 	}
 	return nil
 }
@@ -48,7 +48,7 @@ func NormalizeURL(raw string) (string, error) {
 	u, err := url.Parse(strings.TrimSpace(raw))
 	if err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" ||
 		(u.Scheme != "https" && u.Scheme != "http") {
-		return "", errors.New("the address must look like https://example.com")
+		return "", text.Errorf("the address must look like https://example.com")
 	}
 	return strings.TrimRight(u.Scheme+"://"+strings.ToLower(u.Host)+u.EscapedPath(), "/"), nil
 }
@@ -100,7 +100,7 @@ func (g *Ghost) get(ctx context.Context, path string, query url.Values) (*ghostR
 		return nil, err
 	}
 	if res.Status >= 300 && res.Status < 400 {
-		return nil, errors.New("the blog redirects to another address: use its final address, with or without www")
+		return nil, text.Errorf("the blog redirects to another address: use its final address, with or without www")
 	}
 	var reply ghostReply
 	jsonErr := json.Unmarshal(res.Body, &reply)
@@ -112,14 +112,14 @@ func (g *Ghost) get(ctx context.Context, path string, query url.Values) (*ghostR
 	case res.Status == http.StatusOK && jsonErr == nil:
 		return &reply, nil
 	case res.Status == http.StatusOK:
-		return nil, errors.New("Ghost did not answer with valid JSON")
+		return nil, text.Errorf("Ghost did not answer with valid JSON")
 	case res.Status == http.StatusUnauthorized, res.Status == http.StatusForbidden && kind != "":
-		return nil, fmt.Errorf("Ghost%s: %w", message, ErrAuth)
+		return nil, text.Errorf("Ghost%s: %s", message, ErrAuth)
 	// Only Ghost's own 404: one from a proxy in front of it says nothing about the post.
 	case res.Status == http.StatusNotFound && kind == "NotFoundError":
 		return nil, ErrGone
 	default:
-		return nil, fmt.Errorf("Ghost answered %d%s", res.Status, message)
+		return nil, text.Errorf("Ghost answered %s%s", res.Status, message)
 	}
 }
 
@@ -149,7 +149,7 @@ func (g *Ghost) Get(ctx context.Context, ref string) (Item, error) {
 	path := ref + "/"
 	if !ghostID.MatchString(ref) {
 		if !ghostSlug.MatchString(ref) {
-			return Item{}, errors.New("that is not a post id or slug")
+			return Item{}, text.Errorf("that is not a post id or slug")
 		}
 		path = "slug/" + url.PathEscape(ref) + "/"
 	}
@@ -170,18 +170,18 @@ func first(reply *ghostReply, err error) (Item, error) {
 	return reply.Posts[0].item(), nil
 }
 
-func (g *Ghost) Check(ctx context.Context) (string, error) {
+func (g *Ghost) Check(ctx context.Context) (text.Message, error) {
 	item, err := g.Latest(ctx)
 	if errors.Is(err, ErrGone) {
-		return "the key works and the blog has no posts yet", nil
+		return text.New("the key works and the blog has no posts yet"), nil
 	}
 	if err != nil {
-		return "", err
+		return text.Message{}, err
 	}
 	if !SameSite(g.base, item.URL) {
-		return "", fmt.Errorf("the blog's links point to %s, not to %s: use that address", siteOf(item.URL), g.base)
+		return text.Message{}, text.Errorf("the blog's links point to %s, not to %s: use that address", siteOf(item.URL), g.base)
 	}
-	return fmt.Sprintf("latest post: %q (%s)", item.Title, item.PublishedAt.UTC().Format("2006-01-02 15:04 UTC")), nil
+	return text.New("latest post: %q (%s)", item.Title, item.PublishedAt.UTC().Format("2006-01-02 15:04 UTC")), nil
 }
 
 func siteOf(link string) string {

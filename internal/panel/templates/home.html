@@ -1,0 +1,30 @@
+{{define "title"}}{{t "Summary"}}{{end}}
+{{define "actions"}}{{if and .Data.HasRecipe (not .Paused)}}<form method="post" action="/pause"><button class="button">{{t "Pause everything"}}</button></form>{{end}}{{end}}
+{{define "content"}}
+{{with .Data}}
+<div id="live" class="stack">
+{{if not .HasRecipe}}
+<section class="card"><h2>{{t "Three steps to start"}}</h2>
+<ol class="steps">
+  <li{{if .HasSource}} class="done"{{end}}><a href="/connect/ghost">{{t "Connect your blog"}}</a>{{if .HasSource}} <span class="badge sent">{{t "Done"}}</span>{{end}}</li>
+  <li{{if .HasTarget}} class="done"{{end}}><a href="/connect/telegram">{{t "Connect a Telegram channel"}}</a>{{if .HasTarget}} <span class="badge sent">{{t "Done"}}</span>{{end}}</li>
+  <li><a href="/recipes/new">{{t "Join them with a recipe"}}</a></li>
+</ol></section>
+{{end}}
+{{range .PausedRecipes}}<div class="note warn"><p><strong>{{t "The recipe %s is paused" .Name}}</strong>: {{msg .PauseReason}}.</p><a class="button" href="/recipes/{{.ID}}">{{t "Look at it"}}</a></div>{{end}}
+{{if .Problems}}
+<section class="card"><h2>{{t "Need you"}}</h2>
+<ul class="list">{{range .Problems}}<li><div class="what">{{template "badge" .State}} <strong>{{.Title}}</strong> <span class="muted">→ {{.TargetName}}</span><p class="muted">{{msg .Note}}</p></div><div class="row">{{template "decide" .}}</div></li>{{end}}</ul></section>
+{{end}}
+<section class="card"><h2>{{t "Waiting to go out"}}</h2>
+{{if .Pending}}<ul class="list">{{range .Pending}}<li><div class="what"><strong>{{.Title}}</strong> <span class="muted">→ {{.TargetName}}</span><p class="muted">{{template "when" .DueAt}}{{if not .Note.IsZero}} · {{msg .Note}}{{end}}</p></div><div class="row">{{template "decide" .}}</div></li>{{end}}</ul>
+{{else}}<p class="muted">{{t "Nothing is waiting. A new post appears here at most two minutes after you publish it."}}</p>{{end}}</section>
+<section class="card"><h2>{{t "Last published"}}</h2>
+{{if .Sent}}<ul class="list">{{range .Sent}}<li><div class="what">{{if .RemoteURL}}<a href="{{.RemoteURL}}" rel="noreferrer" target="_blank">{{.Title}}</a>{{else}}<strong>{{.Title}}</strong>{{end}} <span class="muted">→ {{.TargetName}}</span><p class="muted">{{template "when" .SentAt}}</p></div></li>{{end}}</ul>
+<p><a href="/history">{{t "See the whole history"}}</a></p>
+{{else}}<p class="muted">{{t "Nothing has been published yet."}}</p>{{end}}</section>
+{{if .Notices}}<section class="card"><h2>{{t "Notices"}}</h2>
+<ul class="list notices">{{range .Notices}}<li><p>{{msg .Text}}</p><p class="muted">{{template "when" .CreatedAt}}</p></li>{{end}}</ul></section>{{end}}
+</div>
+{{end}}
+{{end}}
