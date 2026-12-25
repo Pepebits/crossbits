@@ -3,7 +3,7 @@
 {{define "content"}}
 <p class="muted">{{t "Credentials are saved encrypted. The panel only shows their last 4 characters."}}</p>
 {{if .Data}}<ul class="cards">{{range .Data}}
-<li class="card"><div class="row spread"><h2>{{.Name}}</h2><span class="badge">{{if .Source}}{{t "Source"}}{{else}}{{t "Target"}}{{end}}</span></div>
+<li class="card"><div class="row spread"><h2 class="service">{{logo .Kind}}{{.Name}}</h2><span class="badge">{{if .Source}}{{t "Source"}}{{else}}{{t "Target"}}{{end}}</span></div>
 <dl><dt>{{if .Source}}Ghost{{else}}Telegram{{end}}</dt><dd>{{.Address}}</dd><dt>{{t "Credential"}}</dt><dd><code>{{.Hint}}</code></dd></dl>
 <div class="row"><form method="post" action="/connections/{{.ID}}/check"><button class="button">{{t "Test it"}}</button></form>
 <a class="button" href="/connections/{{.ID}}/secret">{{t "Change the credential"}}</a>

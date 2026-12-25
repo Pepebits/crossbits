@@ -43,6 +43,7 @@ func parseTemplates(assets string) map[text.Lang]map[string]*template.Template {
 			"safe":    func(s string) template.HTML { return template.HTML(s) },
 			"minutes": func(d time.Duration) int { return int(d.Minutes()) },
 			"icon":    icon,
+			"logo":    logo,
 			"dict":    func(k string, v any) map[string]any { return map[string]any{k: v} },
 		}
 		for _, page := range pages {

@@ -263,6 +263,13 @@ func TestFromNothingToARecipe(t *testing.T) {
 	_, page = w.get("/connect")
 	w.has(page, `href="/connect/ghost"`)
 	w.has(page, `href="/connect/telegram"`)
+	for _, group := range kinds {
+		for _, k := range group.Kinds {
+			if logo(k.ID) == "" {
+				t.Errorf("%s has no logo", k.Name)
+			}
+		}
+	}
 	status, page := w.post("/connect/ghost", "name", "blog", "address", w.remote.URL, "secret", "ffffffffffffffffffffffffff")
 	w.has(page, "nothing was saved: Ghost: Unknown Content API Key")
 	if status != http.StatusUnprocessableEntity {

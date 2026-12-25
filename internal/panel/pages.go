@@ -157,6 +157,7 @@ func (p *panel) ends(r *request) (sources, targets []store.Connection, err error
 // recipeTarget is a target in the form of a recipe.
 type recipeTarget struct {
 	Name     string
+	Kind     string
 	Address  string
 	Chosen   bool
 	Template string
@@ -197,7 +198,7 @@ func (p *panel) showRecipe(r *request, status int, rec *store.Recipe, f service.
 		if err != nil {
 			return err
 		}
-		t := recipeTarget{Name: c.Name, Address: c.Address, Chosen: slices.Contains(f.To, c.Name), Template: f.Templates[c.Name]}
+		t := recipeTarget{Name: c.Name, Kind: c.Kind, Address: c.Address, Chosen: slices.Contains(f.To, c.Name), Template: f.Templates[c.Name]}
 		if t.Template == "" {
 			t.Template = string(tgt.DefaultTemplate())
 		}

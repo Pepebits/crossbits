@@ -305,6 +305,7 @@ func (s *Service) SourceOf(ctx context.Context, r store.Recipe) (source.Source, 
 // Preview is an item as one target would get it.
 type Preview struct {
 	Target  string
+	Kind    string
 	Address string
 	Text    string
 	HTML    string // safe to show
@@ -327,7 +328,7 @@ func (s *Service) Preview(ctx context.Context, r store.Recipe, item source.Item)
 		if err != nil {
 			return nil, text.Errorf("%s: %s", t.Name, err)
 		}
-		out = append(out, Preview{Target: t.Name, Address: c.Address, Text: post.Text, HTML: tgt.Preview(post),
+		out = append(out, Preview{Target: t.Name, Kind: c.Kind, Address: c.Address, Text: post.Text, HTML: tgt.Preview(post),
 			Length: recipe.Length(post.Text), Max: tgt.Limits().MaxChars})
 	}
 	return out, nil

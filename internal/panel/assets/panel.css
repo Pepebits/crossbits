@@ -89,7 +89,11 @@ main { flex: 1; }
 .list > li:first-child { border-top: 0; padding-top: 0; } .list > li:last-child { padding-bottom: 0; }
 .what { flex: 1 1 20rem; min-width: 0; }
 .notices > li { display: block; } .notices .muted { font-size: 0.85rem; }
-.choice { gap: 4px; text-decoration: none; } .choice strong { font: 700 1.2rem/1.2 var(--head); text-decoration: underline; text-underline-offset: 4px; } .choice:hover { background: var(--sunken); border-color: var(--field); }
+.choice { gap: 4px; text-decoration: none; } .choice strong { font: 700 1.2rem/1.2 var(--head); } .choice strong span { text-decoration: underline; text-underline-offset: 4px; } .choice:hover { background: var(--sunken); border-color: var(--field); }
+/* The logo of a service and its name. Each one in its own colour, and Ghost's in the ink of the theme. */
+.service { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 7px; vertical-align: bottom; }
+.logo { flex: none; fill: currentColor; } .logo.ghost { color: var(--text); } .logo.telegram { color: #26a5e4; }
+h2 .logo, .choice .logo { width: 26px; height: 26px; }
 .steps, .help { padding-left: 1.4rem; display: grid; gap: 8px; }
 .flow { display: flex; flex-wrap: wrap; gap: 8px; font-weight: 600; }
 dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 16px; } dt { color: var(--muted); } dd { overflow-wrap: anywhere; }

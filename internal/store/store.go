@@ -315,6 +315,7 @@ func (s *Store) Rotate(ctx context.Context, from, to *vault.Vault) (int, error) 
 type RecipeTarget struct {
 	ID       int64
 	Name     string
+	Kind     string
 	Template recipe.Template
 	Since    time.Time // a target added later does not get what was published before
 }
@@ -324,6 +325,7 @@ type Recipe struct {
 	Name        string
 	SourceID    int64
 	SourceName  string
+	SourceKind  string
 	Filter      recipe.Filter
 	Delay       time.Duration
 	DryRun      bool
@@ -363,13 +365,13 @@ func (s *Store) AddRecipe(ctx context.Context, r Recipe) error {
 	})
 }
 
-const recipeQuery = `SELECT r.id, r.name, r.source_id, c.name, r.filter, r.delay_ms, r.dry_run, r.paused, r.pause_reason,
+const recipeQuery = `SELECT r.id, r.name, r.source_id, c.name, c.kind, r.filter, r.delay_ms, r.dry_run, r.paused, r.pause_reason,
 	r.since, r.burst_since FROM recipes r JOIN connections c ON c.id = r.source_id`
 
 func scanRecipe(row interface{ Scan(...any) error }) (r Recipe, err error) {
 	var filter, reason string
 	var delay, since, burst int64
-	if err = row.Scan(&r.ID, &r.Name, &r.SourceID, &r.SourceName, &filter, &delay, &r.DryRun, &r.Paused, &reason,
+	if err = row.Scan(&r.ID, &r.Name, &r.SourceID, &r.SourceName, &r.SourceKind, &filter, &delay, &r.DryRun, &r.Paused, &reason,
 		&since, &burst); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			err = ErrNotFound
@@ -384,7 +386,7 @@ func scanRecipe(row interface{ Scan(...any) error }) (r Recipe, err error) {
 
 func scanRecipeTarget(row interface{ Scan(...any) error }) (t RecipeTarget, err error) {
 	var since int64
-	err = row.Scan(&t.ID, &t.Name, &t.Template, &since)
+	err = row.Scan(&t.ID, &t.Name, &t.Kind, &t.Template, &since)
 	t.Since = at(since)
 	return t, err
 }
@@ -408,7 +410,7 @@ func (s *Store) Recipe(ctx context.Context, name string) (Recipe, error) {
 }
 
 func (s *Store) loadTargets(ctx context.Context, r *Recipe) (err error) {
-	r.Targets, err = list(ctx, s.db, scanRecipeTarget, `SELECT c.id, c.name, t.template, t.since FROM recipe_targets t
+	r.Targets, err = list(ctx, s.db, scanRecipeTarget, `SELECT c.id, c.name, c.kind, t.template, t.since FROM recipe_targets t
 		JOIN connections c ON c.id = t.target_id WHERE t.recipe_id = ? ORDER BY c.id`, r.ID)
 	return err
 }
@@ -441,7 +443,7 @@ func (s *Store) UpdateRecipe(ctx context.Context, r Recipe, now time.Time) error
 			string(filter), ms(now), r.Name, r.Delay.Milliseconds(), r.DryRun, r.ID); err != nil {
 			return err
 		}
-		old, err := list(ctx, tx, scanRecipeTarget, `SELECT c.id, c.name, t.template, t.since FROM recipe_targets t
+		old, err := list(ctx, tx, scanRecipeTarget, `SELECT c.id, c.name, c.kind, t.template, t.since FROM recipe_targets t
 			JOIN connections c ON c.id = t.target_id WHERE t.recipe_id = ?`, r.ID)
 		if err != nil {
 			return err
@@ -521,20 +523,21 @@ type Delivery struct {
 	SourceID    int64
 	TargetID    int64
 	TargetName  string
+	TargetKind  string
 	ExternalID  string
 	Title       string
 	PublishedAt time.Time
 }
 
 const deliveryQuery = `SELECT d.id, d.state, d.manual, d.attempts, d.due_at, coalesce(d.sent_at, 0), d.remote_url, d.note,
-	coalesce(d.recipe_id, 0), i.source_id, d.target_id, c.name, i.external_id, i.title, i.published_at
+	coalesce(d.recipe_id, 0), i.source_id, d.target_id, c.name, c.kind, i.external_id, i.title, i.published_at
 	FROM deliveries d JOIN items i ON i.id = d.item_id JOIN connections c ON c.id = d.target_id `
 
 func scanDelivery(row interface{ Scan(...any) error }) (d Delivery, err error) {
 	var due, sent, published int64
 	var note string
 	err = row.Scan(&d.ID, &d.State, &d.Manual, &d.Attempts, &due, &sent, &d.RemoteURL, &note,
-		&d.RecipeID, &d.SourceID, &d.TargetID, &d.TargetName, &d.ExternalID, &d.Title, &published)
+		&d.RecipeID, &d.SourceID, &d.TargetID, &d.TargetName, &d.TargetKind, &d.ExternalID, &d.Title, &published)
 	d.Note = text.Decode(note)
 	d.DueAt, d.SentAt, d.PublishedAt = at(due), at(sent), at(published)
 	if errors.Is(err, sql.ErrNoRows) {

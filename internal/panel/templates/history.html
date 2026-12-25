@@ -7,7 +7,7 @@
 <thead><tr><th>{{t "Post"}}</th><th>{{t "State"}}</th><th>{{t "Target"}}</th><th>{{t "When"}}</th><th>{{t "Details"}}</th></tr></thead>
 <tbody>{{range .Data.List}}<tr>
 <th scope="row">{{if .RemoteURL}}<a href="{{.RemoteURL}}" rel="noreferrer" target="_blank">{{.Title}}</a>{{else}}{{.Title}}{{end}}</th>
-<td data-label="{{t "State"}}">{{template "badge" .State}}</td><td data-label="{{t "Target"}}">{{.TargetName}}</td>
+<td data-label="{{t "State"}}">{{template "badge" .State}}</td><td data-label="{{t "Target"}}"><span class="service">{{logo .TargetKind}}{{.TargetName}}</span></td>
 <td data-label="{{t "When"}}">{{if .SentAt.IsZero}}{{template "when" .DueAt}}{{else}}{{template "when" .SentAt}}{{end}}</td>
 <td data-label="{{t "Details"}}">{{with msg .Note}}<span class="note-text">{{.}}</span>{{end}}
 {{- if or (eq .State "cancelled") (eq .State "expired") (eq .State "dry-run")}}{{if .RecipeID}}<form method="post" action="/deliveries/{{.ID}}/retry" data-confirm="{{t "%q goes to %s now, without a margin." .Title .TargetName}}" data-yes="{{t "Publish"}}"><input type="hidden" name="from" value="history"><button class="link-button">{{t "Publish it"}}</button></form>{{end}}{{end}}
