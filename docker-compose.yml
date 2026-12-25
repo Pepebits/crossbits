@@ -1,0 +1,26 @@
+services:
+  crossbits:
+    container_name: crossbits
+    image: crossbits:dev
+    build: .
+    restart: unless-stopped
+    read_only: true
+    user: "65532:65532"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 96m
+    pids_limit: 64
+    # Time to finish a publication in progress before the service stops.
+    stop_grace_period: 30s
+    volumes: ["crossbits_data:/data"]
+    secrets: [crossbits_key]
+    logging:
+      driver: json-file
+      options: { max-size: 1m, max-file: "3" }
+
+volumes:
+  crossbits_data:
+
+secrets:
+  crossbits_key:
+    file: ./secrets/crossbits_key

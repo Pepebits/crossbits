@@ -1,0 +1,51 @@
+// Package source reads what is new from a blog or a feed.
+package source
+
+import (
+	"context"
+	"errors"
+	"net/url"
+	"strings"
+	"time"
+)
+
+var (
+	// ErrGone means the source answered and the item is not published any more.
+	ErrGone = errors.New("it is not published any more")
+	// ErrAuth means the source refused the credential, so asking again soon is useless.
+	ErrAuth = errors.New("the credential was refused")
+)
+
+type Term struct {
+	Slug string
+	Name string
+}
+
+// Item is one published thing.
+type Item struct {
+	ExternalID  string
+	Title       string
+	URL         string
+	Excerpt     string
+	Tags        []Term
+	Authors     []Term
+	PublishedAt time.Time
+}
+
+type Source interface {
+	// List returns what was published after since, oldest first.
+	List(ctx context.Context, since time.Time) ([]Item, error)
+	// Get reads one item again, by its id or its slug.
+	Get(ctx context.Context, ref string) (Item, error)
+	Latest(ctx context.Context) (Item, error)
+	// Check tests the address and the credential and describes what it found.
+	Check(ctx context.Context) (string, error)
+}
+
+// SameSite reports whether a link belongs to the source's own domain.
+func SameSite(base, link string) bool {
+	b, err1 := url.Parse(base)
+	l, err2 := url.Parse(link)
+	return err1 == nil && err2 == nil && l.Host != "" && l.User == nil &&
+		l.Scheme == b.Scheme && strings.EqualFold(l.Host, b.Host)
+}

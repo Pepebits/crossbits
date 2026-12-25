@@ -1,0 +1,417 @@
+package main
+
+import (
+	"bytes"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync"
+	"syscall"
+	"testing"
+	"time"
+)
+
+const (
+	token    = "123456789:AAsecretsecretsecretsecretsecret"
+	ghostKey = "0123456789abcdef0123456789"
+)
+
+// The test binary also acts as crossbits, so the tests can kill a real process. The program that users get
+// has no way to turn this on.
+func TestMain(m *testing.M) {
+	if telegram := os.Getenv("CROSSBITS_TEST_TELEGRAM"); telegram != "" {
+		a := &app{out: os.Stdout, errOut: os.Stderr, in: os.Stdin, dir: os.Getenv("CROSSBITS_DATA"),
+			keyFile: os.Getenv("CROSSBITS_KEY_FILE"), telegram: telegram, allowLocal: true, tick: 20 * time.Millisecond}
+		ctx, stop := signalContext()
+		defer stop()
+		os.Exit(a.main(ctx, os.Args[1:]))
+	}
+	os.Exit(m.Run())
+}
+
+// world is a fake blog, a fake Telegram and a data folder.
+type world struct {
+	t        *testing.T
+	srv      *httptest.Server
+	dir, key string
+
+	mu       sync.Mutex
+	posts    []map[string]any
+	messages []string
+	onGet    func() // while the post is read again
+	onSend   func() // while the message is sent
+	output   bytes.Buffer
+}
+
+func newWorld(t *testing.T) *world {
+	t.Parallel()
+	w := &world{t: t, dir: t.TempDir()}
+	w.key = filepath.Join(t.TempDir(), "key")
+	w.writeKey(1)
+	mux := http.NewServeMux()
+	mux.HandleFunc("/ghost/api/content/posts/{id...}", func(rw http.ResponseWriter, r *http.Request) {
+		w.mu.Lock()
+		posts, hook := append([]map[string]any{}, w.posts...), w.onGet
+		w.mu.Unlock()
+		if r.URL.Query().Get("key") != ghostKey {
+			rw.WriteHeader(401)
+			fmt.Fprint(rw, `{"errors":[{"message":"Unknown Content API Key","type":"UnauthorizedError"}]}`)
+			return
+		}
+		if r.PathValue("id") != "" && hook != nil {
+			hook()
+		}
+		json.NewEncoder(rw).Encode(map[string]any{"posts": posts})
+	})
+	mux.HandleFunc("/bot"+token+"/{method}", func(rw http.ResponseWriter, r *http.Request) {
+		switch r.PathValue("method") {
+		case "getMe":
+			fmt.Fprint(rw, `{"ok":true,"result":{"id":1,"username":"crossbot"}}`)
+		case "getChat":
+			fmt.Fprint(rw, `{"ok":true,"result":{"type":"channel","title":"Testing"}}`)
+		case "getChatMember":
+			fmt.Fprint(rw, `{"ok":true,"result":{"can_post_messages":true}}`)
+		case "sendMessage":
+			var m struct{ Text string }
+			json.NewDecoder(r.Body).Decode(&m)
+			w.mu.Lock()
+			w.messages = append(w.messages, m.Text)
+			hook := w.onSend
+			w.mu.Unlock()
+			if hook != nil {
+				hook()
+			}
+			fmt.Fprint(rw, `{"ok":true,"result":{"message_id":7,"chat":{"id":-1001,"username":"testing"}}}`)
+		}
+	})
+	w.srv = httptest.NewServer(mux)
+	t.Cleanup(w.srv.Close)
+	w.run(ghostKey, "connection", "add", "ghost", "blog", "--url", w.srv.URL)
+	w.run(token, "connection", "add", "telegram", "channel", "--chat", "@testing")
+	return w
+}
+
+func (w *world) writeKey(fill byte) string {
+	key := base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{fill}, 32))
+	if err := os.WriteFile(w.key, []byte(key+"\n"), 0o600); err != nil {
+		w.t.Fatal(err)
+	}
+	return key
+}
+
+func (w *world) command(args ...string) *exec.Cmd {
+	cmd := exec.Command(os.Args[0], args...)
+	cmd.Env = append(os.Environ(), "CROSSBITS_TEST_TELEGRAM="+w.srv.URL, "CROSSBITS_DATA="+w.dir, "CROSSBITS_KEY_FILE="+w.key)
+	return cmd
+}
+
+func (w *world) try(input string, args ...string) (string, error) {
+	cmd := w.command(args...)
+	cmd.Stdin = strings.NewReader(input)
+	out, err := cmd.CombinedOutput()
+	w.mu.Lock()
+	w.output.Write(out)
+	w.mu.Unlock()
+	return string(out), err
+}
+
+func (w *world) run(input string, args ...string) string {
+	w.t.Helper()
+	out, err := w.try(input, args...)
+	if err != nil {
+		w.t.Fatalf("crossbits %s: %v\n%s", strings.Join(args, " "), err, out)
+	}
+	return out
+}
+
+func (w *world) publish() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	id := fmt.Sprintf("605360bbce93e1003bd6dd%02d", len(w.posts))
+	w.posts = append(w.posts, map[string]any{"id": id, "title": "A post", "url": w.srv.URL + "/a-post/", "published_at": time.Now().Add(time.Second)})
+}
+
+type locked struct{ w *world }
+
+func (l locked) Write(p []byte) (int, error) {
+	l.w.mu.Lock()
+	defer l.w.mu.Unlock()
+	return l.w.output.Write(p)
+}
+
+func (w *world) serve() *exec.Cmd {
+	w.t.Helper()
+	cmd := w.command("serve")
+	cmd.Stderr = locked{w}
+	if err := cmd.Start(); err != nil {
+		w.t.Fatal(err)
+	}
+	w.t.Cleanup(func() { cmd.Process.Kill(); cmd.Wait() })
+	return cmd
+}
+
+func (w *world) kill(cmd *exec.Cmd) {
+	cmd.Process.Signal(syscall.SIGKILL)
+	cmd.Wait()
+}
+
+func (w *world) wait(what string, ok func() bool) {
+	w.t.Helper()
+	for end := time.Now().Add(15 * time.Second); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+		if ok() {
+			return
+		}
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.t.Fatalf("it never happened: %s\n%s", what, w.output.String())
+}
+
+func (w *world) state(state string) func() bool {
+	return func() bool { return strings.Contains(w.run("", "deliveries"), state) }
+}
+
+func (w *world) sent() int {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return len(w.messages)
+}
+
+// stays checks that some time later there is still one message.
+func (w *world) stays(want int) {
+	w.t.Helper()
+	time.Sleep(300 * time.Millisecond)
+	if n := w.sent(); n != want {
+		w.t.Fatalf("%d messages, want %d", n, want)
+	}
+}
+
+// block makes a hook that announces it was reached and waits.
+func block() (hook func(), reached, release chan struct{}) {
+	reached, release = make(chan struct{}, 10), make(chan struct{})
+	return func() { reached <- struct{}{}; <-release }, reached, release
+}
+
+func (w *world) at(reached chan struct{}) {
+	w.t.Helper()
+	select {
+	case <-reached:
+	case <-time.After(15 * time.Second):
+		w.t.Fatal("the service never got there")
+	}
+}
+
+func TestKilledWhileItWaits(t *testing.T) {
+	w := newWorld(t)
+	w.run("", "recipe", "add", "main", "--from", "blog", "--to", "channel", "--delay", "2s")
+	w.publish()
+	s := w.serve()
+	w.wait("queued", w.state("pending"))
+	w.kill(s)
+	w.serve()
+	w.wait("sent", w.state("sent"))
+	w.stays(1)
+}
+
+func TestKilledWhileItReadsThePostAgain(t *testing.T) {
+	w := newWorld(t)
+	w.run("", "recipe", "add", "main", "--from", "blog", "--to", "channel", "--delay", "0s")
+	w.publish()
+	hook, reached, release := block()
+	w.onGet = hook
+	s := w.serve()
+	w.at(reached)
+	w.kill(s)
+	close(release)
+	w.serve()
+	w.wait("sent", w.state("sent"))
+	w.stays(1)
+}
+
+func TestKilledWhileItSends(t *testing.T) {
+	w := newWorld(t)
+	w.run("", "recipe", "add", "main", "--from", "blog", "--to", "channel", "--delay", "0s")
+	w.publish()
+	hook, reached, release := block()
+	w.onSend = hook
+	s := w.serve()
+	w.at(reached)
+	w.kill(s)
+	close(release)
+	w.serve()
+	w.wait("doubtful", w.state("doubtful"))
+	w.stays(1)
+	if out := w.run("", "status"); !strings.Contains(out, "may or may not") {
+		t.Errorf("status does not tell: %s", out)
+	}
+	if out, err := w.try("", "retry", "1"); err == nil {
+		t.Errorf("a doubtful delivery was retried without a word: %s", out)
+	}
+	w.run("", "mark-sent", "1")
+	w.stays(1)
+}
+
+func TestStoppedWhileItSends(t *testing.T) {
+	w := newWorld(t)
+	w.run("", "recipe", "add", "main", "--from", "blog", "--to", "channel", "--delay", "0s")
+	w.publish()
+	hook, reached, release := block()
+	w.onSend = hook
+	s := w.serve()
+	w.at(reached)
+	s.Process.Signal(syscall.SIGTERM) // what `docker stop` and `docker restart` do
+	time.Sleep(100 * time.Millisecond)
+	close(release)
+	if err := s.Wait(); err != nil {
+		t.Fatalf("it did not stop well: %v", err)
+	}
+	w.serve()
+	w.wait("sent", w.state("sent"))
+	w.stays(1)
+}
+
+func TestKilledAfterItSends(t *testing.T) {
+	w := newWorld(t)
+	w.run("", "recipe", "add", "main", "--from", "blog", "--to", "channel", "--delay", "0s")
+	w.publish()
+	s := w.serve()
+	w.wait("sent", w.state("sent"))
+	w.kill(s)
+	w.serve()
+	w.stays(1)
+}
+
+func TestASecondServiceDoesNotStart(t *testing.T) {
+	w := newWorld(t)
+	w.serve()
+	w.wait("started", func() bool { return !strings.Contains(w.run("", "status"), "never") })
+	if out, err := w.try("", "serve"); err == nil || !strings.Contains(out, "already running") {
+		t.Fatalf("%v %s", err, out)
+	}
+	w.run("", "healthcheck")
+}
+
+func TestCommands(t *testing.T) {
+	w := newWorld(t)
+	w.publish()
+	if out, err := w.try("", "healthcheck"); err == nil {
+		t.Errorf("healthy without a service: %s", out)
+	}
+	w.run("", "recipe", "add", "main", "--from", "blog", "--to", "channel", "--dry-run", "--template", `{title}\n{url}`)
+	if out := w.run("", "test", "main"); !strings.Contains(out, "A post\n"+w.srv.URL) || w.sent() != 0 {
+		t.Errorf("test: %s", out)
+	}
+	if out := w.run("", "deliver", "main", "--latest", "--now"); !strings.Contains(out, "dry-run") {
+		t.Errorf("deliver: %s", out)
+	}
+	if out := w.run("", "deliver", "main", "--latest", "--now"); !strings.Contains(out, "already") {
+		t.Errorf("deliver twice: %s", out)
+	}
+	w.serve()
+	w.wait("dry run", func() bool { return strings.Contains(w.run("", "deliveries"), "dry-run") })
+	w.stays(0)
+	w.run("", "recipe", "set", "main", "--mode", "live", "--delay", "1m")
+	w.run("", "retry", "1")
+	w.wait("sent", w.state("https://t.me/testing/7"))
+	w.stays(1)
+	if out, err := w.try("", "retry", "1"); err == nil {
+		t.Errorf("a published one was retried: %s", out)
+	}
+
+	for _, bad := range [][]string{
+		{}, {"nothing"}, {"recipe", "add", "x"}, {"recipe", "add", "x", "--from", "channel", "--to", "channel"},
+		{"recipe", "add", "x", "--from", "blog", "--to", "blog"}, {"recipe", "add", "x", "--from", "blog", "--to", "channel", "--delay", "-1m"},
+		{"recipe", "add", "main", "--from", "blog", "--to", "channel"}, {"recipe", "set", "main"}, {"recipe", "set", "main", "--template", "no link"},
+		{"recipe", "set", "main", "--mode", "other"}, {"connection", "remove", "blog"}, {"cancel", "1"}, {"cancel", "99"}, {"deliver", "main"},
+		{"connection", "add", "ghost", "Bad Name", "--url", "https://a.test"}, {"alerts", "blog"}, {"mark-sent", "1"},
+	} {
+		if out, err := w.try("", bad...); err == nil {
+			t.Errorf("%v was accepted: %s", bad, out)
+		}
+	}
+	if out, err := w.try("ffffffffffffffffffffffffff", "connection", "secret", "blog"); err == nil || !strings.Contains(out, "nothing was changed") {
+		t.Errorf("a wrong key was saved: %s", out)
+	}
+}
+
+func TestNoCredentialIsEverPrinted(t *testing.T) {
+	w := newWorld(t)
+	w.run("", "recipe", "add", "main", "--from", "blog", "--to", "channel", "--delay", "0s")
+	w.publish()
+	w.onSend = func() { panic(http.ErrAbortHandler) }
+	w.serve()
+	w.wait("doubtful", w.state("doubtful"))
+	if out := w.run("", "connection", "list"); !strings.Contains(out, "…cret") {
+		t.Errorf("list: %s", out)
+	}
+	w.srv.CloseClientConnections()
+	w.srv.Close() // errors with the address of both services
+	for _, args := range [][]string{{"connection", "check", "blog"}, {"connection", "check", "channel"}, {"test", "main"}, {"status"}} {
+		w.try("", args...)
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if out := w.output.String(); strings.Contains(out, token) || strings.Contains(out, "secretsecret") || strings.Contains(out, ghostKey) {
+		t.Fatalf("a credential was printed:\n%s", out)
+	}
+}
+
+func TestRotateAndBackup(t *testing.T) {
+	w := newWorld(t)
+	old, err := os.ReadFile(w.key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	next := base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{2}, 32))
+	w.run(next, "key", "rotate")
+	if out, err := w.try("", "connection", "check", "blog"); err == nil {
+		t.Fatalf("the old key still works: %s", out)
+	}
+	w.writeKey(2)
+	w.run("", "connection", "check", "blog")
+
+	cmd := w.command("backup")
+	copied, err := cmd.Output()
+	if err != nil || !bytes.HasPrefix(copied, []byte("SQLite format 3")) {
+		t.Fatalf("backup: %v", err)
+	}
+	for _, secret := range [][]byte{[]byte("secretsecret"), []byte(ghostKey), bytes.TrimSpace(old), []byte(next)} {
+		if bytes.Contains(copied, secret) {
+			t.Error("the backup holds a credential or a key")
+		}
+	}
+	if left, _ := filepath.Glob(filepath.Join(w.dir, "backup-*")); len(left) > 0 {
+		t.Errorf("left behind: %v", left)
+	}
+}
+
+func TestMemory(t *testing.T) {
+	if _, err := os.Stat("/proc/self/status"); err != nil {
+		t.Skip("needs /proc")
+	}
+	w := newWorld(t)
+	w.run("", "recipe", "add", "main", "--from", "blog", "--to", "channel", "--delay", "0s")
+	w.publish()
+	s := w.serve()
+	w.wait("sent", w.state("sent"))
+	time.Sleep(500 * time.Millisecond)
+	status, err := os.ReadFile(fmt.Sprintf("/proc/%d/status", s.Process.Pid))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for line := range strings.Lines(string(status)) {
+		var kb int
+		if n, _ := fmt.Sscanf(line, "VmHWM: %d kB", &kb); n == 1 {
+			t.Logf("peak memory: %.1f MB", float64(kb)/1024)
+			if kb > 40<<10 {
+				t.Errorf("more than 40 MB")
+			}
+		}
+	}
+}

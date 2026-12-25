@@ -1,0 +1,47 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 5 * * 1" # new vulnerabilities appear without any change here
+
+permissions:
+  contents: read
+
+env:
+  GO_IMAGE: golang:1.27-alpine
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Format, vet and test
+        run: |
+          docker run --rm -v "$PWD:/src" -w /src -e GOFLAGS=-buildvcs=false "$GO_IMAGE" sh -c '
+            test -z "$(gofmt -l cmd internal)" && go mod verify && go vet ./... && go test ./...'
+
+  vulnerabilities:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: |
+          docker run --rm -v "$PWD:/src" -w /src -e GOFLAGS=-buildvcs=false "$GO_IMAGE" \
+            go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: The image starts as in docker-compose.yml and is healthy
+        run: |
+          mkdir secrets && openssl rand -base64 32 > secrets/crossbits_key && chmod 444 secrets/crossbits_key
+          docker compose up -d --build
+          for i in $(seq 1 20); do
+            docker exec crossbits crossbits healthcheck && exit 0
+            sleep 1
+          done
+          docker logs crossbits
+          exit 1

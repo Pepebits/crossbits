@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="120" height="120" role="img" aria-label="CrossBits">
+<rect width="120" height="120" fill="#00c2ba"/>
+<path d="M56 30H94V50H56A10 10 0 0 0 56 70H68V90H56A30 30 0 0 1 56 30Z" fill="#1c1b1b"/>
+<rect x="74" y="70" width="20" height="20" fill="#1c1b1b"/>
+</svg>
