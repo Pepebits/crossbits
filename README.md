@@ -203,3 +203,7 @@ docker run --rm -v "$PWD:/src" -w /src golang:1.27-alpine go test -buildvcs=fals
 ```
 
 The tests use fake sources and networks, and kill a real process at each step of the queue. The only direct dependency is [`modernc.org/sqlite`](https://pkg.go.dev/modernc.org/sqlite). A new target is one file in `internal/target` that implements `Target`, and a new source one in `internal/source` that implements `Source`. Each also needs its entry and its case in `internal/service/kinds.go`, its form and its logo. To look at the panel with invented data, see `cmd/crossbits/demo_test.go`. Every text has its Spanish version in `internal/text/es.go`, and a test fails if one is missing.
+
+## License
+
+[MIT](LICENSE). The fonts of the panel have [their own](internal/panel/assets/fonts/README.md). The logos of the services belong to their owners.

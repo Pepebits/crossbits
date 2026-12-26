@@ -281,7 +281,7 @@ Tomadas por Daniel el 25-12-2026.
 
 | | Pregunta | Decisión |
 |---|---|---|
-| 1 | Repositorio | Privado ahora y público con licencia MIT en la 1.0 |
+| 1 | Repositorio | Público con licencia MIT desde el 26-12-2026, antes de la 1.0 |
 | 2 | LinkedIn | Página de empresa. Necesita la aprobación de LinkedIn |
 | 3 | Publicación | Automática desde el principio, con 10 minutos de margen |
 | 4 | Canal de pruebas | @gymder |
