@@ -20,7 +20,7 @@ import (
 )
 
 const (
-	PollEvery   = 2 * time.Minute
+	PollEvery   = 2 * time.Minute  // after a failure. Each source says how often when all is well
 	MaxAge      = 48 * time.Hour   // an older item is never published by itself
 	MaxPerHour  = 3                // more items than this in an hour pause the recipe
 	sendTimeout = 25 * time.Second // less than the grace of docker stop
@@ -52,6 +52,8 @@ type Engine struct {
 // poll is how reading a source is going. It lives in memory: a restart just asks again.
 type poll struct {
 	next     time.Time
+	every    time.Duration
+	queued   map[string]string // what each recipe already took, so nothing is written again while it stays the same
 	failures int
 	reported bool
 	version  time.Time // when the connection last changed, to notice a new credential at once
@@ -139,7 +141,7 @@ func (e *Engine) pollAll(ctx context.Context) error {
 		if e.Now().Before(p.next) {
 			continue
 		}
-		err = e.read(ctx, c, recipes)
+		p.every, err = e.read(ctx, c, p, recipes)
 		if ctx.Err() != nil {
 			return nil
 		}
@@ -155,7 +157,7 @@ func (e *Engine) settle(ctx context.Context, c store.Connection, p *poll, err er
 		if p.reported {
 			e.notice(ctx, "%s can be read again", c.Name)
 		}
-		p.failures, p.reported, p.next = 0, false, now.Add(PollEvery)
+		p.failures, p.reported, p.next = 0, false, now.Add(p.every)
 		return
 	}
 	p.failures++
@@ -181,11 +183,16 @@ func (e *Engine) open(c store.Connection) (source.Source, error) {
 	return e.Source(c, secret)
 }
 
-func (e *Engine) read(ctx context.Context, c store.Connection, recipes []store.Recipe) error {
+// read queues what is new and returns how long to wait until the next time.
+func (e *Engine) read(ctx context.Context, c store.Connection, p *poll, recipes []store.Recipe) (time.Duration, error) {
 	src, err := e.open(c)
 	if err != nil {
-		return err
+		return 0, err
 	}
+	return src.Every(), e.readFrom(ctx, src, c, p, recipes)
+}
+
+func (e *Engine) readFrom(ctx context.Context, src source.Source, c store.Connection, p *poll, recipes []store.Recipe) error {
 	now := e.Now()
 	oldest := now
 	for _, r := range recipes {
@@ -197,8 +204,9 @@ func (e *Engine) read(ctx context.Context, c store.Connection, recipes []store.R
 	if err != nil {
 		return err
 	}
+	queued := map[string]string{}
 	for _, item := range items {
-		if !source.SameSite(c.Address, item.URL) {
+		if !src.Owns(item.URL) {
 			if key := fmt.Sprint(c.ID, "/", item.ExternalID); !e.foreign[key] {
 				e.foreign[key] = true
 				e.notice(ctx, "%q is not published: its link does not belong to %s", item.Title, c.Address)
@@ -207,6 +215,11 @@ func (e *Engine) read(ctx context.Context, c store.Connection, recipes []store.R
 		}
 		for _, r := range recipes {
 			if !item.PublishedAt.After(latest(r.Since, now.Add(-MaxAge))) || !r.Filter.Match(item) {
+				continue
+			}
+			key, state := fmt.Sprint(r.ID, "/", item.ExternalID), fmt.Sprint(item, r.Since, r.Targets)
+			queued[key] = state
+			if p.queued[key] == state {
 				continue
 			}
 			to := r
@@ -220,6 +233,7 @@ func (e *Engine) read(ctx context.Context, c store.Connection, recipes []store.R
 			}
 		}
 	}
+	p.queued = queued
 	for _, r := range recipes {
 		n, err := e.Store.CountQueued(ctx, r.ID, latest(r.BurstSince, now.Add(-time.Hour)))
 		if err != nil {
@@ -323,6 +337,14 @@ func (e *Engine) publish(ctx context.Context, d store.Delivery) error {
 		return e.postpone(ctx, d, now.Add(10*time.Minute), text.New("%s: %s", from.Name, err))
 	}
 	item, err := src.Get(ctx, d.ExternalID)
+	var past *source.NotListed
+	if errors.As(err, &past) {
+		if d.PublishedAt.Before(past.Oldest) {
+			item, err = e.Store.Item(ctx, d.SourceID, d.ExternalID) // as it was when it was found
+		} else {
+			err = source.ErrGone
+		}
+	}
 	switch {
 	case ctx.Err() != nil:
 		return nil
@@ -332,7 +354,7 @@ func (e *Engine) publish(ctx context.Context, d store.Delivery) error {
 		return e.postpone(ctx, d, now.Add(10*time.Minute), text.Of(err))
 	case err != nil:
 		return e.postpone(ctx, d, now.Add(PollEvery), text.Of(err))
-	case !source.SameSite(from.Address, item.URL):
+	case !src.Owns(item.URL):
 		return e.end(ctx, d, store.Failed, text.New("its link does not belong to %s", from.Address))
 	case !d.Manual && !r.Filter.Match(item):
 		return e.end(ctx, d, store.Cancelled, text.New("it does not match the recipe any more"))

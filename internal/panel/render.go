@@ -23,7 +23,7 @@ type view struct {
 	Data     any
 }
 
-var pages = []string{"login", "error", "home", "history", "recipes", "recipe", "connections", "connection", "connect"}
+var pages = []string{"login", "error", "home", "history", "recipes", "recipe", "connections", "connection", "connect", "secret"}
 
 func parseTemplates(assets string) map[text.Lang]map[string]*template.Template {
 	out := map[text.Lang]map[string]*template.Template{}

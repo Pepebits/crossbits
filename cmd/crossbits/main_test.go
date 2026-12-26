@@ -5,6 +5,8 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -30,7 +32,8 @@ func TestMain(m *testing.M) {
 	if telegram := os.Getenv("CROSSBITS_TEST_TELEGRAM"); telegram != "" {
 		a := &app{out: os.Stdout, errOut: os.Stderr, in: os.Stdin, dir: os.Getenv("CROSSBITS_DATA"),
 			keyFile: os.Getenv("CROSSBITS_KEY_FILE"), telegram: telegram, bluesky: telegram, discord: telegram, allowLocal: true, tick: 20 * time.Millisecond,
-			panel: env("CROSSBITS_PANEL", "off"), panelURL: "http://127.0.0.1:8790"}
+			panel: env("CROSSBITS_PANEL", "off"), panelURL: "http://127.0.0.1:8790",
+			hooks: env("CROSSBITS_HOOKS", "off"), hooksURL: "http://hooks.test"}
 		ctx, stop := signalContext()
 		defer stop()
 		os.Exit(a.main(ctx, os.Args[1:]))
@@ -133,6 +136,21 @@ func newWorldNow(t *testing.T) *world {
 		}
 		keep("mastodon", m.Status)
 		fmt.Fprintf(rw, `{"id":"1","url":"%s/@tecnonucleous/1"}`, w.srv.URL)
+	})
+	mux.HandleFunc("/feed.xml", func(rw http.ResponseWriter, r *http.Request) {
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		fmt.Fprintf(rw, `<rss version="2.0"><channel><link>%s</link>`, w.srv.URL)
+		for _, p := range w.posts {
+			fmt.Fprintf(rw, "<item><title>Feed %s</title><link>%s</link><guid>%s</guid><pubDate>%s</pubDate></item>", p["title"], p["url"], p["id"], p["published_at"].(time.Time).Format(time.RFC1123Z))
+		}
+		fmt.Fprint(rw, `</channel></rss>`)
+	})
+	mux.HandleFunc("/receiver", func(rw http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		if r.Method == "POST" {
+			keep("webhook", r.Header.Get("webhook-signature")+" "+string(b))
+		}
 	})
 	mux.HandleFunc("/webhooks/{id}/{token}", func(rw http.ResponseWriter, r *http.Request) {
 		if r.Method == "GET" {
@@ -494,5 +512,68 @@ func TestOnePostGoesToEveryNetwork(t *testing.T) {
 		if out, err := w.try(webhook, bad...); err == nil {
 			t.Errorf("%v was accepted: %s", bad, out)
 		}
+	}
+}
+
+func TestAnyProgramCanBeTheSourceOrTheTarget(t *testing.T) {
+	w := newWorldNow(t)
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	address := l.Addr().String()
+	l.Close()
+	t.Setenv("CROSSBITS_HOOKS", address)
+	w.run("", "connection", "add", "rss", "feed", "--url", w.srv.URL+"/feed.xml")
+	out := w.run("", "connection", "add", "webhook-in", "shop", "--url", "https://shop.test")
+	secret := strings.Fields(out[strings.Index(out, "whsec_"):])[0]
+	if !strings.Contains(out, "http://hooks.test/in/shop") {
+		t.Errorf("where does it receive? %s", out)
+	}
+	w.run("", "connection", "add", "webhook-out", "n8n", "--url", w.srv.URL+"/receiver")
+	w.run("", "recipe", "add", "one", "--from", "feed", "--to", "n8n", "--delay", "0s")
+	w.run("", "recipe", "add", "two", "--from", "shop", "--to", "channel", "--delay", "0s")
+	w.publish()
+	w.serve()
+	w.wait("the feed went out", func() bool { return w.sent() == 1 })
+	send := func(token string) int {
+		req, _ := http.NewRequest("POST", "http://"+address+"/in/shop", strings.NewReader(`{"title":"A <new> offer","link":"https://shop.test/offer"}`))
+		req.Header.Set("Authorization", "Bearer "+token)
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			return 0
+		}
+		res.Body.Close()
+		return res.StatusCode
+	}
+	if s := send("wrong"); s != 401 {
+		t.Errorf("a wrong secret: %d", s)
+	}
+	if s := send(secret); s != 202 {
+		t.Fatalf("the right one: %d", s)
+	}
+	w.wait("the offer went out", func() bool { return w.sent() == 2 })
+	if s := send(secret); s != 202 {
+		t.Errorf("again: %d", s)
+	}
+	w.stays(2)
+	w.mu.Lock()
+	messages := strings.Join(w.messages, "\n")
+	w.mu.Unlock()
+	if !strings.Contains(messages, "webhook: v1,") || !strings.Contains(messages, `"title":"Feed A post"`) || !strings.Contains(messages, "<b>A offer</b>") {
+		t.Errorf("messages: %s", messages)
+	}
+	again := w.run("", "connection", "secret", "shop")
+	if s := send(secret); s != 401 || !strings.Contains(again, "whsec_") {
+		t.Errorf("the old secret still works: %d", s)
+	}
+	if out, err := w.try("", "connection", "secret", "feed"); err == nil {
+		t.Errorf("a feed has no credential: %s", out)
+	}
+	w.mu.Lock()
+	logs := w.output.String()
+	w.mu.Unlock()
+	if strings.Count(logs, secret) != 1 {
+		t.Errorf("the secret was shown %d times", strings.Count(logs, secret))
 	}
 }

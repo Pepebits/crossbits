@@ -8,6 +8,7 @@ import (
 
 	"github.com/Pepebits/crossbits/internal/queue"
 	"github.com/Pepebits/crossbits/internal/service"
+	"github.com/Pepebits/crossbits/internal/store"
 	"github.com/Pepebits/crossbits/internal/vault"
 )
 
@@ -40,7 +41,14 @@ func (a *app) connection(ctx context.Context, args []string) error {
 		if _, err := a.unlock(ctx); err != nil {
 			return err
 		}
-		secret, err := a.askSecret(c.Kind)
+		kind, err := service.KindOf(c.Kind)
+		if err != nil {
+			return err
+		}
+		if kind.Secret == "" && !kind.Generated {
+			return fmt.Errorf("%s has no credential", c.Name)
+		}
+		secret, err := a.askSecret(kind)
 		if err != nil {
 			return err
 		}
@@ -50,6 +58,7 @@ func (a *app) connection(ctx context.Context, args []string) error {
 		}
 		fmt.Fprintln(a.out, "It works:", found)
 		fmt.Fprintln(a.out, "Replaced.")
+		a.showSecret(kind, c, secret)
 		return nil
 	case "remove":
 		if err := a.store.RemoveConnection(ctx, c.ID); err != nil {
@@ -100,7 +109,7 @@ func (a *app) connectionAdd(ctx context.Context, args []string) error {
 	if _, err := a.unlock(ctx); err != nil {
 		return err
 	}
-	secret, err := a.askSecret(c.Kind)
+	secret, err := a.askSecret(kind)
 	if err != nil {
 		return err
 	}
@@ -110,15 +119,31 @@ func (a *app) connectionAdd(ctx context.Context, args []string) error {
 	}
 	fmt.Fprintln(a.out, "It works:", found)
 	fmt.Fprintf(a.out, "Saved as %s.\n", c.Name)
+	a.showSecret(kind, c, secret)
 	return nil
 }
 
-func (a *app) askSecret(kind string) (vault.Secret, error) {
-	k, err := service.KindOf(kind)
-	if err != nil {
-		return vault.Secret{}, err
+// showSecret gives the one that CrossBits made, the only time it is seen.
+func (a *app) showSecret(kind service.Kind, c store.Connection, secret vault.Secret) {
+	if !kind.Generated {
+		return
 	}
-	return a.readSecret(k.Secret + ": ")
+	if url := a.service.HookURL(c); url != "" {
+		fmt.Fprintf(a.out, "\nSend a POST with JSON to:  %s\n", url)
+	} else if kind.Source {
+		fmt.Fprintln(a.out, "\nIncoming webhooks are off: set CROSSBITS_HOOKS to turn them on.")
+	}
+	fmt.Fprintf(a.out, "Secret, not shown again:   %s\n", secret.Reveal())
+}
+
+func (a *app) askSecret(kind service.Kind) (vault.Secret, error) {
+	switch {
+	case kind.Generated:
+		return service.NewSecret(), nil
+	case kind.Secret == "":
+		return vault.NewSecret(""), nil
+	}
+	return a.readSecret(kind.Secret + ": ")
 }
 
 func (a *app) alerts(ctx context.Context, args []string) error {

@@ -6,7 +6,7 @@
 {{if not .HasRecipe}}
 <section class="card"><h2>{{t "Three steps to start"}}</h2>
 <ol class="steps">
-  <li{{if .HasSource}} class="done"{{end}}><a href="/connect/ghost">{{t "Connect your blog"}}</a>{{if .HasSource}} <span class="badge sent">{{t "Done"}}</span>{{end}}</li>
+  <li{{if .HasSource}} class="done"{{end}}><a href="/connect">{{t "Connect a source"}}</a>{{if .HasSource}} <span class="badge sent">{{t "Done"}}</span>{{end}}</li>
   <li{{if .HasTarget}} class="done"{{end}}><a href="/connect">{{t "Connect a network"}}</a>{{if .HasTarget}} <span class="badge sent">{{t "Done"}}</span>{{end}}</li>
   <li><a href="/recipes/new">{{t "Join them with a recipe"}}</a></li>
 </ol></section>
@@ -18,7 +18,7 @@
 {{end}}
 <section class="card"><h2>{{t "Waiting to go out"}}</h2>
 {{if .Pending}}<ul class="list">{{range .Pending}}<li><div class="what"><strong>{{.Title}}</strong> <span class="muted"><span class="service">→ {{logo .TargetKind}}{{.TargetName}}</span></span><p class="muted">{{template "when" .DueAt}}{{if not .Note.IsZero}} · {{msg .Note}}{{end}}</p></div><div class="row">{{template "decide" .}}</div></li>{{end}}</ul>
-{{else}}<p class="muted">{{t "Nothing is waiting. A new post appears here at most two minutes after you publish it."}}</p>{{end}}</section>
+{{else}}<p class="muted">{{t "Nothing is waiting. What is new appears here by itself."}}</p>{{end}}</section>
 <section class="card"><h2>{{t "Last published"}}</h2>
 {{if .Sent}}<ul class="list">{{range .Sent}}<li><div class="what">{{if .RemoteURL}}<a href="{{.RemoteURL}}" rel="noreferrer" target="_blank">{{.Title}}</a>{{else}}<strong>{{.Title}}</strong>{{end}} <span class="muted"><span class="service">→ {{logo .TargetKind}}{{.TargetName}}</span></span><p class="muted">{{template "when" .SentAt}}</p></div></li>{{end}}</ul>
 <p><a href="/history">{{t "See the whole history"}}</a></p>

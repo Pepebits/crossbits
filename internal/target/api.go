@@ -22,7 +22,7 @@ type api struct {
 	describe func(body []byte) string
 }
 
-// do sends a request and decodes its answer. publishes marks the only request that may leave a post behind:
+// do sends a request and decodes its answer into out, unless it is nil. publishes marks the only request that may leave a post behind:
 // after it, a lost answer is doubtful. Any other one can be repeated.
 func (a api) do(ctx context.Context, r safehttp.Request, publishes bool, out any) error {
 	lost := Retry
@@ -46,6 +46,9 @@ func (a api) do(ctx context.Context, r safehttp.Request, publishes bool, out any
 		return &Error{Outcome: lost, Err: err}
 	}
 	if res.Status >= 200 && res.Status < 300 {
+		if out == nil {
+			return nil
+		}
 		if err := json.Unmarshal(res.Body, out); err != nil {
 			return &Error{Outcome: lost, Err: text.Errorf("%s accepted it but its answer was not understood", a.name)}
 		}

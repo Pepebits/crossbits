@@ -1,6 +1,7 @@
 package panel
 
 import (
+	"errors"
 	"net/http"
 	"slices"
 	"strconv"
@@ -178,6 +179,7 @@ type previewPart struct {
 	List  []service.Preview
 	Error string
 	Skips bool // the filter leaves the latest item out
+	Empty bool // there is nothing yet, so the item is invented
 }
 
 func (p *panel) showRecipe(r *request, status int, rec *store.Recipe, f service.RecipeForm, problem string) error {
@@ -283,7 +285,7 @@ func (p *panel) recipeSave(r *request) error {
 	if err != nil {
 		return p.showRecipe(r, http.StatusUnprocessableEntity, rec, f, text.ErrorIn(r.lang, err))
 	}
-	done := text.New("Saved. What the blog publishes from now on goes out by itself.")
+	done := text.New("Saved. What is new from now on goes out by itself.")
 	if f.DryRun {
 		done = text.New("Saved in dry run: nothing is published.")
 	}
@@ -341,18 +343,22 @@ func (p *panel) previewOf(r *request, f service.RecipeForm) (out previewPart) {
 		return out
 	}
 	item, err := p.latestItem(r, rec)
+	if errors.Is(err, source.ErrEmpty) {
+		out.Empty, err = true, nil
+		item = source.Item{Title: text.New("The title of something new").In(r.lang), URL: "https://example.com/", Excerpt: text.New("And its summary.").In(r.lang)}
+	}
 	if err != nil {
 		out.Error = text.ErrorIn(r.lang, err)
 		return out
 	}
-	out.Item, out.Skips = &item, !rec.Filter.Match(item)
+	out.Item, out.Skips = &item, !out.Empty && !rec.Filter.Match(item)
 	if out.List, err = p.Preview(r.ctx, rec, item); err != nil {
 		out.Error = text.ErrorIn(r.lang, err)
 	}
 	return out
 }
 
-// latestItem asks the blog at most once a minute, however fast somebody writes.
+// latestItem asks the source at most once a minute, however fast somebody writes.
 func (p *panel) latestItem(r *request, rec store.Recipe) (source.Item, error) {
 	p.mu.Lock()
 	c, ok := p.latest[rec.SourceID]
@@ -390,6 +396,8 @@ type connectionRow struct {
 	store.Connection
 	Service string
 	Source  bool
+	Made    bool // its credential is generated
+	HookURL string
 	Hint    string
 	Alerts  bool
 }
@@ -411,7 +419,7 @@ func (p *panel) connections(r *request) error {
 		if err != nil {
 			return err
 		}
-		row := connectionRow{c, kind.Name, kind.Source, p.Hint(r.ctx, c), c.ID == alerts.ID}
+		row := connectionRow{c, kind.Name, kind.Source, kind.Generated, p.HookURL(c), p.Hint(r.ctx, c), c.ID == alerts.ID}
 		d.List = append(d.List, row)
 		if service.CanAlert(c) {
 			d.Chats = append(d.Chats, row)
@@ -463,17 +471,37 @@ func (p *panel) connectionAdd(r *request) error {
 		return errNotFound
 	}
 	d := connectionPage{Kind: kind, Name: r.PostFormValue("name"), Address: r.PostFormValue("address")}
+	secret := r.secret(kind)
 	c, err := p.NewConnection(r.ctx, kind.ID, d.Name, d.Address)
 	var found text.Message
 	if err == nil {
-		found, err = p.AddConnection(r.ctx, c, vault.NewSecret(strings.TrimSpace(r.PostFormValue("secret"))))
+		found, err = p.AddConnection(r.ctx, c, secret)
 	}
 	if err != nil {
 		// The credential never goes back to the page.
 		d.Error = text.ErrorIn(r.lang, err)
 		return p.render(r, http.StatusUnprocessableEntity, "connection", "connections", d)
 	}
+	if kind.Generated {
+		return p.showSecret(r, kind, c, secret)
+	}
 	return p.back(r, "/connections", text.New("Saved. It works: %s", found), nil)
+}
+
+// secret is the credential of the form, or a new one when CrossBits makes it.
+func (r *request) secret(kind service.Kind) vault.Secret {
+	if kind.Generated {
+		return service.NewSecret()
+	}
+	return vault.NewSecret(strings.TrimSpace(r.PostFormValue("secret")))
+}
+
+// showSecret is the only page with a credential, right after CrossBits makes it. It is the answer to the form
+// and not a page of its own, so it cannot be visited again.
+func (p *panel) showSecret(r *request, kind service.Kind, c store.Connection, secret vault.Secret) error {
+	return p.render(r, http.StatusOK, "secret", "connections", map[string]any{
+		"Name": c.Name, "Address": c.Address, "Source": kind.Source, "URL": p.HookURL(c), "Secret": secret.Reveal(),
+	})
 }
 
 func (p *panel) connectionByID(r *request) (store.Connection, error) {
@@ -501,11 +529,18 @@ func (p *panel) connectionReplace(r *request) error {
 	if err != nil {
 		return err
 	}
-	found, err := p.ReplaceSecret(r.ctx, c, vault.NewSecret(strings.TrimSpace(r.PostFormValue("secret"))))
+	kind, err := service.KindOf(c.Kind)
 	if err != nil {
-		kind, _ := service.KindOf(c.Kind)
+		return err
+	}
+	secret := r.secret(kind)
+	found, err := p.ReplaceSecret(r.ctx, c, secret)
+	if err != nil {
 		return p.render(r, http.StatusUnprocessableEntity, "connection", "connections",
 			connectionPage{Kind: kind, Existing: &c, Error: text.ErrorIn(r.lang, err)})
+	}
+	if kind.Generated {
+		return p.showSecret(r, kind, c, secret)
 	}
 	return p.back(r, "/connections", text.New("Saved. It works: %s", found), nil)
 }

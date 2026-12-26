@@ -19,6 +19,7 @@ import (
 	"text/tabwriter"
 	"time"
 
+	"github.com/Pepebits/crossbits/internal/hooks"
 	"github.com/Pepebits/crossbits/internal/panel"
 	"github.com/Pepebits/crossbits/internal/queue"
 	"github.com/Pepebits/crossbits/internal/safehttp"
@@ -40,10 +41,13 @@ const usage = `CrossBits publishes on other networks what is new on your blog.
   crossbits healthcheck                   fail when the service is not working
 
   crossbits connection add ghost <name> --url https://example.com
+  crossbits connection add rss <name> --url https://example.com/feed.xml
+  crossbits connection add webhook-in <name> --url https://example.com
   crossbits connection add telegram <name> --chat @channel
   crossbits connection add bluesky <name> --handle @name.bsky.social
   crossbits connection add mastodon <name> --url https://mastodon.social
   crossbits connection add discord <name> --channel '#news'
+  crossbits connection add webhook-out <name> --url https://example.com/hook
   crossbits connection list
   crossbits connection check <name>       test it without publishing anything
   crossbits connection secret <name>      replace its credential
@@ -80,6 +84,7 @@ func main() {
 		out: os.Stdout, errOut: os.Stderr, in: os.Stdin,
 		dir: env("CROSSBITS_DATA", "/data"), keyFile: env("CROSSBITS_KEY_FILE", "/run/secrets/crossbits_key"),
 		panel: env("CROSSBITS_PANEL", ":8790"), panelURL: env("CROSSBITS_PANEL_URL", "http://127.0.0.1:8790"),
+		hooks: env("CROSSBITS_HOOKS", "off"), hooksURL: env("CROSSBITS_HOOKS_URL", "http://127.0.0.1:8791"),
 		telegram: target.TelegramAPI, bluesky: target.BlueskyAPI, discord: target.DiscordAPI, tick: 5 * time.Second,
 	}
 	os.Exit(a.main(ctx, os.Args[1:]))
@@ -102,6 +107,8 @@ type app struct {
 	dir, keyFile string
 	panel        string // the address it listens on, or "off"
 	panelURL     string // how a browser reaches it, usually through an SSH tunnel
+	hooks        string // the address where incoming webhooks are received, or "off"
+	hooksURL     string // how other programs reach it, usually through an HTTPS proxy
 
 	// Only tests change these, to use their fake servers.
 	telegram   string
@@ -160,6 +167,9 @@ func (a *app) run(ctx context.Context, args []string) (err error) {
 	}
 	a.service = &service.Service{Store: a.store, TelegramAPI: a.telegram, BlueskyAPI: a.bluesky, DiscordAPI: a.discord, Vault: a.unlock,
 		HTTP: safehttp.New(safehttp.Options{UserAgent: "CrossBits/" + version, AllowLocal: a.allowLocal})}
+	if a.hooks != "off" {
+		a.service.HooksURL = a.hooksURL
+	}
 	return command(ctx, args[1:])
 }
 
@@ -190,39 +200,44 @@ func (a *app) serve(ctx context.Context, args []string) error {
 	}
 	log := slog.New(slog.NewTextHandler(a.errOut, nil))
 	log.Info("CrossBits started", "version", version)
-	stopPanel, err := a.startPanel(v, log)
+	s := *a.service
+	s.Vault = func(context.Context) (*vault.Vault, error) { return v, nil }
+	stopPanel, err := serveHTTP("panel", a.panel, panel.New(&s, log, version), log)
 	if err != nil {
 		return err
 	}
 	defer stopPanel()
+	stopHooks, err := serveHTTP("incoming webhooks", a.hooks, hooks.New(&s, log), log)
+	if err != nil {
+		return err
+	}
+	defer stopHooks()
 	e := &queue.Engine{Store: a.store, Vault: v, Log: log, Now: time.Now, Source: a.service.Source, Target: a.service.Target, Tick: a.tick}
 	err = e.Run(ctx)
 	log.Info("CrossBits stopped")
 	return err
 }
 
-// startPanel serves the panel until the returned function is called.
-func (a *app) startPanel(v *vault.Vault, log *slog.Logger) (func(), error) {
-	if a.panel == "off" {
+// serveHTTP serves on an address until the returned function is called. "off" serves nothing.
+func serveHTTP(what, address string, h http.Handler, log *slog.Logger) (func(), error) {
+	if address == "off" {
 		return func() {}, nil
 	}
-	s := *a.service
-	s.Vault = func(context.Context) (*vault.Vault, error) { return v, nil }
-	l, err := net.Listen("tcp", a.panel)
+	l, err := net.Listen("tcp", address)
 	if err != nil {
-		return nil, fmt.Errorf("panel: %w", err)
+		return nil, fmt.Errorf("%s: %w", what, err)
 	}
 	srv := &http.Server{
-		Handler: panel.New(&s, log, version), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second,
+		Handler: h, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second,
 		WriteTimeout: time.Minute, IdleTimeout: time.Minute, MaxHeaderBytes: 32 << 10,
 		ErrorLog: slog.NewLogLogger(log.Handler(), slog.LevelWarn),
 	}
 	go func() {
 		if err := srv.Serve(l); !errors.Is(err, http.ErrServerClosed) {
-			log.Error("the panel stopped", "error", err)
+			log.Error(what+" stopped", "error", err)
 		}
 	}()
-	log.Info("panel ready", "address", l.Addr().String())
+	log.Info(what+" ready", "address", l.Addr().String())
 	return func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()

@@ -16,6 +16,7 @@ import (
 	"github.com/Pepebits/crossbits/internal/store"
 	"github.com/Pepebits/crossbits/internal/text"
 	"github.com/Pepebits/crossbits/internal/vault"
+	"github.com/Pepebits/crossbits/internal/webhook"
 )
 
 const (
@@ -29,18 +30,12 @@ type Service struct {
 	TelegramAPI string
 	BlueskyAPI  string
 	DiscordAPI  string
+	HooksURL    string // how other programs reach the incoming webhooks. Empty when they are off
 	// Vault gives the master key when an action needs it. Most do not.
 	Vault func(context.Context) (*vault.Vault, error)
 }
 
 // ---------- connections ----------
-
-func (s *Service) Source(c store.Connection, secret vault.Secret) (source.Source, error) {
-	if !IsSource(c) {
-		return nil, text.Errorf("%s is not a source", c.Name)
-	}
-	return source.NewGhost(s.HTTP, c.Address, secret), nil
-}
 
 var validName = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,39}$`)
 
@@ -87,8 +82,10 @@ func (s *Service) NewConnection(ctx context.Context, kind, name, address string)
 // check tests a credential against its service and describes what it found.
 func (s *Service) check(ctx context.Context, c store.Connection, secret vault.Secret) (text.Message, error) {
 	if IsSource(c) {
-		if err := source.ValidGhostKey(secret); err != nil {
-			return text.Message{}, err
+		if c.Kind == Ghost {
+			if err := source.ValidGhostKey(secret); err != nil {
+				return text.Message{}, err
+			}
 		}
 		src, err := s.Source(c, secret)
 		if err != nil {
@@ -102,6 +99,9 @@ func (s *Service) check(ctx context.Context, c store.Connection, secret vault.Se
 	}
 	return tgt.Check(ctx, secret)
 }
+
+// NewSecret makes the credential of a kind that has it generated.
+func NewSecret() vault.Secret { return webhook.NewSecret() }
 
 func (s *Service) AddConnection(ctx context.Context, c store.Connection, secret vault.Secret) (text.Message, error) {
 	v, err := s.Vault(ctx)
@@ -143,8 +143,11 @@ func (s *Service) secret(ctx context.Context, c store.Connection) (vault.Secret,
 	return c.Secret(v)
 }
 
-// Hint returns the last characters of a stored credential.
+// Hint returns the last characters of a stored credential, or nothing when its kind has none.
 func (s *Service) Hint(ctx context.Context, c store.Connection) string {
+	if k, err := KindOf(c.Kind); err == nil && k.Secret == "" && !k.Generated {
+		return ""
+	}
 	secret, err := s.secret(ctx, c)
 	if err != nil {
 		return "?"

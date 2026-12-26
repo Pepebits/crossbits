@@ -100,6 +100,8 @@ CREATE TABLE sessions (
 	expires_at INTEGER NOT NULL
 ) STRICT;
 ALTER TABLE recipe_targets ADD COLUMN since INTEGER NOT NULL DEFAULT 0;
+`, `
+ALTER TABLE items ADD COLUMN data TEXT NOT NULL DEFAULT '';
 `}
 
 type Store struct {
@@ -569,15 +571,68 @@ func (s *Store) NextDue(ctx context.Context, now time.Time) (Delivery, error) {
 		WHERE d.state = 'pending' AND d.due_at <= ? AND r.paused = 0 ORDER BY d.due_at, i.published_at, d.id LIMIT 1`, ms(now)))
 }
 
+// ---------- items ----------
+
+// saveItem adds an item or corrects it. Its date stays the first one, so a correction does not make it new.
+func saveItem(ctx context.Context, tx *sql.Tx, sourceID int64, item source.Item) (id int64, err error) {
+	data, err := json.Marshal(item)
+	if err != nil {
+		return 0, err
+	}
+	err = tx.QueryRowContext(ctx, `INSERT INTO items (source_id, external_id, title, url, published_at, data) VALUES (?, ?, ?, ?, ?, ?)
+		ON CONFLICT (source_id, external_id) DO UPDATE SET title = excluded.title, url = excluded.url, data = excluded.data RETURNING id`,
+		sourceID, item.ExternalID, item.Title, item.URL, ms(item.PublishedAt), string(data)).Scan(&id)
+	return id, err
+}
+
+// SaveItem keeps an item that arrived by itself, before any recipe looks at it.
+func (s *Store) SaveItem(ctx context.Context, sourceID int64, item source.Item) error {
+	return s.tx(ctx, func(tx *sql.Tx) error {
+		_, err := saveItem(ctx, tx, sourceID, item)
+		return err
+	})
+}
+
+const itemQuery = "SELECT external_id, title, url, published_at, data FROM items WHERE source_id = ? "
+
+func scanItem(row interface{ Scan(...any) error }) (item source.Item, err error) {
+	var id, title, url, data string
+	var published int64
+	if err = row.Scan(&id, &title, &url, &published, &data); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			err = ErrNotFound
+		}
+		return item, err
+	}
+	if data != "" { // the items of the first versions have none
+		if err = json.Unmarshal([]byte(data), &item); err != nil {
+			return item, err
+		}
+	}
+	item.ExternalID, item.Title, item.URL, item.PublishedAt = id, title, url, at(published)
+	return item, nil
+}
+
+// Item is one as it was last saved.
+func (s *Store) Item(ctx context.Context, sourceID int64, externalID string) (source.Item, error) {
+	return scanItem(s.db.QueryRowContext(ctx, itemQuery+"AND external_id = ?", sourceID, externalID))
+}
+
+func (s *Store) ItemsSince(ctx context.Context, sourceID int64, since time.Time) ([]source.Item, error) {
+	return list(ctx, s.db, scanItem, itemQuery+"AND published_at > ? ORDER BY published_at, id LIMIT 200", sourceID, ms(since))
+}
+
+func (s *Store) LatestItem(ctx context.Context, sourceID int64) (source.Item, error) {
+	return scanItem(s.db.QueryRowContext(ctx, itemQuery+"ORDER BY published_at DESC, id DESC LIMIT 1", sourceID))
+}
+
 // Enqueue saves an item and creates its deliveries for a recipe. The table allows one per item and target,
 // whatever the recipe, so calling it again adds nothing. It returns the new ones.
 func (s *Store) Enqueue(ctx context.Context, r Recipe, item source.Item, manual bool, now, due time.Time) ([]Delivery, error) {
 	var out []Delivery
 	err := s.tx(ctx, func(tx *sql.Tx) error {
-		var itemID int64
-		if err := tx.QueryRowContext(ctx, `INSERT INTO items (source_id, external_id, title, url, published_at) VALUES (?, ?, ?, ?, ?)
-			ON CONFLICT (source_id, external_id) DO UPDATE SET title = excluded.title, url = excluded.url RETURNING id`,
-			r.SourceID, item.ExternalID, item.Title, item.URL, ms(item.PublishedAt)).Scan(&itemID); err != nil {
+		itemID, err := saveItem(ctx, tx, r.SourceID, item)
+		if err != nil {
 			return err
 		}
 		for _, t := range r.Targets {

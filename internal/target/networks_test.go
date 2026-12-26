@@ -16,6 +16,7 @@ import (
 	"github.com/Pepebits/crossbits/internal/safehttp"
 	"github.com/Pepebits/crossbits/internal/source"
 	"github.com/Pepebits/crossbits/internal/vault"
+	"github.com/Pepebits/crossbits/internal/webhook"
 )
 
 type call struct {
@@ -330,6 +331,27 @@ func TestRetryAfter(t *testing.T) {
 	} {
 		if got := retryAfter(http.Header{http.CanonicalHeaderKey(c.name): {c.value}}, now); got != c.want {
 			t.Errorf("%s %s: %s", c.name, c.value, got)
+		}
+	}
+}
+
+func TestWebhookOut(t *testing.T) {
+	secret := webhook.NewSecret()
+	for answer, want := range map[string]Outcome{"cut": Doubtful, "500 x": Doubtful, "429 x": Retry, "404 x": Rejected, "302 x": Rejected, "204 ": -1, "200 <html>": -1} {
+		n := newNetwork(t, map[string]string{"POST /hook": answer, "HEAD /hook": "404 "})
+		w := NewWebhook(safehttp.New(safehttp.Options{AllowLocal: true}), n.URL+"/hook")
+		if _, err := w.Check(t.Context(), secret); err != nil || n.count("POST /hook") != 0 {
+			t.Errorf("check: %v, %d messages", err, n.count("POST /hook"))
+		}
+		_, err := w.Publish(t.Context(), secret, rendered(t, w))
+		var e *Error
+		if (want < 0) != (err == nil) || err != nil && (!errors.As(err, &e) || e.Outcome != want) {
+			t.Errorf("%s: %v", answer, err)
+		}
+		c := n.last("POST /hook")
+		if !webhook.Verify(secret, c.header, time.Now(), []byte(c.body)) || c.header.Get("webhook-id") != "crossbits-1-abc" ||
+			!strings.Contains(c.body, `"url":"https://blog.test/a_post_here/"`) {
+			t.Errorf("message: %v %s", c.header, c.body)
 		}
 	}
 }

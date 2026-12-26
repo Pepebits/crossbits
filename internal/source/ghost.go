@@ -182,8 +182,16 @@ func (g *Ghost) Check(ctx context.Context) (text.Message, error) {
 	if !SameSite(g.base, item.URL) {
 		return text.Message{}, text.Errorf("the blog's links point to %s, not to %s: use that address", siteOf(item.URL), g.base)
 	}
-	return text.New("latest post: %q (%s)", item.Title, item.PublishedAt.UTC().Format("2006-01-02 15:04 UTC")), nil
+	return found(item), nil
 }
+
+func found(item Item) text.Message {
+	return text.New("latest post: %q (%s)", item.Title, item.PublishedAt.UTC().Format("2006-01-02 15:04 UTC"))
+}
+
+func (g *Ghost) Owns(link string) bool { return SameSite(g.base, link) }
+
+func (g *Ghost) Every() time.Duration { return 2 * time.Minute }
 
 func siteOf(link string) string {
 	u, err := url.Parse(link)

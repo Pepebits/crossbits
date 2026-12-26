@@ -25,9 +25,12 @@ var ctx = context.Background()
 type fakeSource struct {
 	items []source.Item
 	err   error
+	get   error // only of Get
 	lists int
 }
 
+func (f *fakeSource) Owns(link string) bool { return source.SameSite("https://blog.test", link) }
+func (f *fakeSource) Every() time.Duration  { return PollEvery }
 func (f *fakeSource) List(_ context.Context, since time.Time) (out []source.Item, _ error) {
 	f.lists++
 	for _, i := range f.items {
@@ -39,6 +42,9 @@ func (f *fakeSource) List(_ context.Context, since time.Time) (out []source.Item
 }
 
 func (f *fakeSource) Get(_ context.Context, ref string) (source.Item, error) {
+	if f.get != nil {
+		return source.Item{}, f.get
+	}
 	for _, i := range f.items {
 		if i.ExternalID == ref {
 			return i, f.err
@@ -555,4 +561,45 @@ func TestRemovingATargetCancelsWhatWaitsForIt(t *testing.T) {
 	w.check(w.Store.UpdateRecipe(ctx, r, w.now))
 	w.pass(time.Hour)
 	w.expect(0, store.Cancelled)
+}
+
+func TestWhatLeavesAFeedByAgeStillGoesOut(t *testing.T) {
+	for _, c := range []struct {
+		oldest time.Duration // of what the feed shows, after the item
+		want   store.State
+	}{{time.Hour, store.Sent}, {-time.Hour, store.Cancelled}} {
+		w := newWorld(t, nil)
+		w.publish(-time.Second)
+		w.pass(0)
+		w.pass(2 * time.Second)
+		w.pass(PollEvery)
+		d, err := w.Store.Delivery(ctx, 1)
+		w.check(err)
+		w.src.get = &source.NotListed{Oldest: d.PublishedAt.Add(c.oldest)}
+		w.pass(time.Hour)
+		if d, err = w.Store.Delivery(ctx, 1); err != nil || d.State != c.want {
+			t.Errorf("%s: %s %v", c.oldest, d.State, err)
+		}
+	}
+}
+
+func TestAnItemIsOnlyWrittenWhenItChanges(t *testing.T) {
+	w := newWorld(t, nil)
+	item := w.publish(-time.Second)
+	w.pass(PollEvery)
+	marked := *item
+	marked.Title = "Written by the test"
+	w.check(w.Store.SaveItem(ctx, 1, marked))
+	title := func() string {
+		d, err := w.Store.Delivery(ctx, 1)
+		w.check(err)
+		return d.Title
+	}
+	if w.pass(PollEvery); title() != marked.Title {
+		t.Error("it was written again without a change")
+	}
+	item.Title = "Corrected"
+	if w.pass(PollEvery); title() != "Corrected" {
+		t.Errorf("a correction was lost: %s", title())
+	}
 }

@@ -2,7 +2,7 @@
 
 Servicio propio que detecta cuando se publica algo (un post de Ghost, una entrada RSS, un webhook) y lo publica en Telegram, LinkedIn y otras redes. Un binario en Go, una base SQLite y una imagen de Docker.
 
-Estado: **fase 1 construida y probada en @gymder**, panel de la fase 2 construido, y Bluesky, Mastodon y Discord adelantados de la fase 4. Falta ver salir solo un post nuevo, probar las tres redes nuevas con cuentas reales, y LinkedIn. Plan escrito el 25 de diciembre de 2026.
+Estado: **fase 1 construida y probada en @gymder**, panel de la fase 2 construido, Bluesky, Mastodon y Discord adelantados de la fase 4, y las fuentes RSS y webhook y el destino webhook adelantados de la fase 3. Falta ver salir solo un post nuevo, probar Bluesky y Mastodon con cuentas reales, y LinkedIn. Plan escrito el 25 de diciembre de 2026.
 
 ## 1. Resumen
 
@@ -173,7 +173,7 @@ El segundo comando da un enlace que vale una vez y caduca a los 5 minutos. **No 
 
 | Riesgo | Protección |
 |---|---|
-| Alguien envía webhooks falsos | Firma obligatoria, marca de tiempo de 5 minutos como máximo y sin repetidos |
+| Alguien envía webhooks falsos | Secreto obligatorio. Quien sabe firmar usa Standard Webhooks, con 5 minutos como máximo. Quien no sabe, el secreto en `Authorization`. Un mensaje repetido no publica otra vez |
 | Roban el secreto del webhook de Ghost | El webhook no trae contenido. El texto siempre se lee del blog configurado, así que no se puede publicar otra cosa |
 | Una importación o un cambio masivo dispara cientos de posts | Solo se publica lo de las últimas 48 horas. Al crear una receta, lo anterior se da por visto |
 | Un fallo o un ataque genera una ráfaga | Límite por destino y día. Con más de 3 publicaciones en una hora, la receta se pausa y avisa |
@@ -212,12 +212,12 @@ services:
     security_opt: ["no-new-privileges:true"]
     mem_limit: 96m
     pids_limit: 64
-    ports: ["127.0.0.1:8790:8790"]
+    ports: ["127.0.0.1:8790:8790", "127.0.0.1:8791:8791"]
     volumes: ["crossbits_data:/data"]
     secrets: [crossbits_key]
 ```
 
-Red propia de Docker, sin compartirla con otros contenedores. Los webhooks entrantes van en **otro puerto**, apagado por defecto, para que el panel nunca se publique por error.
+Red propia de Docker, sin compartirla con otros contenedores. Los webhooks entrantes van en **otro puerto**, el 8791, apagado por defecto, para que el panel nunca se publique por error.
 
 ## 8. Destinos
 
@@ -225,10 +225,10 @@ Red propia de Docker, sin compartirla con otros contenedores. Los webhooks entra
 |---|---|---|---|---|
 | Telegram | Bot administrador del canal | 4.096 caracteres, 1.024 con foto | Gratis | 1 |
 | LinkedIn, página de empresa | Community Management API, con aprobación | Por verificar | Gratis | 2 |
-| Webhook firmado | Secreto propio | | Gratis | 3 |
+| Webhook firmado | Secreto propio | 10.000 caracteres | Gratis | Hecho, sin probar con un servicio real |
 | Bluesky | Contraseña de aplicación | 300 caracteres | Gratis | Hecho, sin probar con cuenta real |
 | Mastodon | Token con `profile` y `write:statuses` | 500 caracteres | Gratis | Hecho, sin probar con cuenta real |
-| Discord | URL de un webhook | 2.000 caracteres | Gratis | Hecho, sin probar con cuenta real |
+| Discord | URL de un webhook | 2.000 caracteres | Gratis | Hecho y probado (26-12-2026) |
 | LinkedIn, perfil | OAuth 2.0, reconectar cada 60 días | 150 peticiones al día | Gratis | Solo si rechazan la página |
 | Threads, Facebook, Instagram | App de Meta | Por verificar | Por verificar | 5 |
 
@@ -253,7 +253,8 @@ Cada fase termina con algo que se puede usar.
 - *Estado (25-12-2026):* panel construido, en español e inglés. LinkedIn espera la aprobación de la página de empresa.
 
 **Fase 3. Genérico**
-- Fuentes RSS y webhook firmado, destino webhook y aprobación desde Telegram.
+- Hecho (26-12-2026): fuentes RSS y Atom, webhook de entrada y destino webhook firmado.
+- Falta: aprobación desde Telegram.
 - *Hecho cuando:* otro proyecto, por ejemplo TapBits o los lanzamientos de GitHub, lo usa sin tocar código.
 
 **Fase 4. Versión 1.0 pública**
@@ -290,7 +291,7 @@ Tomadas por Daniel el 25-12-2026.
 
 ## 12. Para seguir en una conversación nueva
 
-> Lee `PLAN.md` entero y el `README.md`. La fase 1, el panel, Bluesky, Mastodon y Discord están construidos. Falta LinkedIn de la fase 2. No publiques en ningún canal real sin preguntarme.
+> Lee `PLAN.md` entero y el `README.md`. La fase 1, el panel, Bluesky, Mastodon, Discord, RSS y los webhooks están construidos. Faltan LinkedIn de la fase 2 y la aprobación desde Telegram de la fase 3. No publiques en ningún canal real sin preguntarme.
 
 ## Archivos
 

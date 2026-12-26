@@ -15,7 +15,16 @@ var (
 	ErrGone = text.Errorf("it is not published any more")
 	// ErrAuth means the source refused the credential, so asking again soon is useless.
 	ErrAuth = text.Errorf("the credential was refused")
+	// ErrEmpty means there is nothing yet.
+	ErrEmpty = text.Errorf("there is nothing published yet")
 )
+
+// NotListed means a feed does not show an item. A feed only has its latest entries: an item older than all of
+// them just left, and any other one was removed.
+type NotListed struct{ Oldest time.Time }
+
+func (e *NotListed) Error() string         { return e.Message().String() }
+func (e *NotListed) Message() text.Message { return text.New("the feed does not show it") }
 
 type Term struct {
 	Slug string
@@ -40,6 +49,10 @@ type Source interface {
 	// Get reads one item again, by its id or its slug.
 	Get(ctx context.Context, ref string) (Item, error)
 	Latest(ctx context.Context) (Item, error)
+	// Owns tells whether a link belongs to the site of the source. Any other one is not published.
+	Owns(link string) bool
+	// Every is how often it is asked.
+	Every() time.Duration
 	// Check tests the address and the credential and describes what it found.
 	Check(ctx context.Context) (text.Message, error)
 }

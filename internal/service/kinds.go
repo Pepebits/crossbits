@@ -5,17 +5,21 @@ import (
 	"github.com/Pepebits/crossbits/internal/store"
 	"github.com/Pepebits/crossbits/internal/target"
 	"github.com/Pepebits/crossbits/internal/text"
+	"github.com/Pepebits/crossbits/internal/vault"
 )
 
 const (
-	Ghost    = "ghost"
-	Telegram = "telegram"
-	Bluesky  = "bluesky"
-	Mastodon = "mastodon"
-	Discord  = "discord"
+	Ghost      = "ghost"
+	RSS        = "rss"
+	WebhookIn  = "webhook-in"
+	Telegram   = "telegram"
+	Bluesky    = "bluesky"
+	Mastodon   = "mastodon"
+	Discord    = "discord"
+	WebhookOut = "webhook-out"
 )
 
-// Kind is something that can be connected. A new one is a line in Kinds, its case in Target or Source, its
+// Kind is something that can be connected. A new one is an entry in Kinds, its case in Target or Source, its
 // fields in connection.html and its logo.
 type Kind struct {
 	ID      string
@@ -24,28 +28,39 @@ type Kind struct {
 	Hint    text.Message
 	Flag    string // of the command, for the address
 	Example string // of an address
-	Secret  string // what the command asks for
+	// Secret is what the command asks for. It is empty when a person has nothing to write: either there is no
+	// credential or, with Generated, CrossBits makes it and the other side copies it.
+	Secret    string
+	Generated bool
 	// address checks what a person wrote and returns it as it is saved.
 	address func(string) (string, error)
 }
 
 var Kinds = []Kind{
-	{Ghost, "Ghost", true, text.New("The posts of a blog, through its Content API"), "url", "https://example.com", "Content API key", source.NormalizeURL},
-	{Telegram, "Telegram", false, text.New("A channel, a group or a private chat, with a bot"), "chat", "@channel", "Bot token",
-		func(s string) (string, error) { return s, target.ValidTelegramChat(s) }},
-	{Bluesky, "Bluesky", false, text.New("An account, with an app password"), "handle", "@name.bsky.social", "App password", target.BlueskyAddress},
-	{Mastodon, "Mastodon", false, text.New("An account of any server, with an access token"), "url", "https://mastodon.social", "Access token", target.MastodonAddress},
-	{Discord, "Discord", false, text.New("A channel of a server, with a webhook"), "channel", "#news", "Webhook URL", target.DiscordAddress},
+	{ID: Ghost, Name: "Ghost", Source: true, Hint: text.New("The posts of a blog, through its Content API"),
+		Flag: "url", Example: "https://example.com", Secret: "Content API key", address: source.NormalizeURL},
+	{ID: RSS, Name: "RSS", Source: true, Hint: text.New("Any blog, podcast, YouTube channel or GitHub project with RSS or Atom"),
+		Flag: "url", Example: "https://example.com/feed.xml", address: source.FeedURL},
+	{ID: WebhookIn, Name: "Webhook", Source: true, Hint: text.New("Any program that can send a title and a link"),
+		Flag: "url", Example: "https://example.com", Generated: true, address: source.NormalizeURL},
+	{ID: Telegram, Name: "Telegram", Hint: text.New("A channel, a group or a private chat, with a bot"),
+		Flag: "chat", Example: "@channel", Secret: "Bot token", address: func(s string) (string, error) { return s, target.ValidTelegramChat(s) }},
+	{ID: Bluesky, Name: "Bluesky", Hint: text.New("An account, with an app password"),
+		Flag: "handle", Example: "@name.bsky.social", Secret: "App password", address: target.BlueskyAddress},
+	{ID: Mastodon, Name: "Mastodon", Hint: text.New("An account of any server, with an access token"),
+		Flag: "url", Example: "https://mastodon.social", Secret: "Access token", address: target.MastodonAddress},
+	{ID: Discord, Name: "Discord", Hint: text.New("A channel of a server, with a webhook"),
+		Flag: "channel", Example: "#news", Secret: "Webhook URL", address: target.DiscordAddress},
+	{ID: WebhookOut, Name: "Webhook", Hint: text.New("n8n, Zapier or any program that takes a POST"),
+		Flag: "url", Example: "https://example.com/hook", Generated: true, address: source.FeedURL},
 }
 
 func KindOf(id string) (Kind, error) {
-	for _, k := range Kinds {
+	names := ""
+	for i, k := range Kinds {
 		if k.ID == id {
 			return k, nil
 		}
-	}
-	names := ""
-	for i, k := range Kinds {
 		if i > 0 {
 			names += ", "
 		}
@@ -54,10 +69,25 @@ func KindOf(id string) (Kind, error) {
 	return Kind{}, text.Errorf("unknown kind %q: use one of %s", id, names)
 }
 
-func IsSource(c store.Connection) bool { return c.Kind == Ghost }
+func IsSource(c store.Connection) bool {
+	k, err := KindOf(c.Kind)
+	return err == nil && k.Source
+}
 
 // CanAlert tells where the notices can go. The other networks are public or format the text in their own way.
 func CanAlert(c store.Connection) bool { return c.Kind == Telegram }
+
+func (s *Service) Source(c store.Connection, secret vault.Secret) (source.Source, error) {
+	switch c.Kind {
+	case Ghost:
+		return source.NewGhost(s.HTTP, c.Address, secret), nil
+	case RSS:
+		return source.NewFeed(s.HTTP, c.Address), nil
+	case WebhookIn:
+		return &inbox{store: s.Store, id: c.ID, site: c.Address}, nil
+	}
+	return nil, text.Errorf("%s is not a source", c.Name)
+}
 
 func (s *Service) Target(c store.Connection) (target.Target, error) {
 	switch c.Kind {
@@ -69,6 +99,8 @@ func (s *Service) Target(c store.Connection) (target.Target, error) {
 		return target.NewMastodon(s.HTTP, c.Address), nil
 	case Discord:
 		return target.NewDiscord(s.HTTP, s.DiscordAPI), nil
+	case WebhookOut:
+		return target.NewWebhook(s.HTTP, c.Address), nil
 	}
 	return nil, text.Errorf("%s is not a target", c.Name)
 }

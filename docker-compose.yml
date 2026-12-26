@@ -13,7 +13,11 @@ services:
     # Time to finish a publication in progress before the service stops.
     stop_grace_period: 30s
     # The panel. Never publish it on another address: reach it through an SSH tunnel.
-    ports: ["127.0.0.1:8790:8790"]
+    # 8791 is for incoming webhooks, off until CROSSBITS_HOOKS=:8791 is in .env. Only that one can go behind a proxy.
+    ports: ["127.0.0.1:8790:8790", "127.0.0.1:8791:8791"]
+    environment:
+      CROSSBITS_HOOKS: ${CROSSBITS_HOOKS:-off}
+      CROSSBITS_HOOKS_URL: ${CROSSBITS_HOOKS_URL:-http://127.0.0.1:8791}
     volumes: ["crossbits_data:/data"]
     secrets: [crossbits_key]
     logging:

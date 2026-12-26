@@ -6,6 +6,9 @@
 {{$kind := .Kind.ID}}
   <ol class="help">
   {{if eq $kind "ghost"}}<li>{{t "In Ghost, open Settings, Integrations and add a custom integration."}}</li><li>{{t "Copy its Content API key. The Admin API key is not needed and is not accepted."}}</li>
+  {{else if eq $kind "rss"}}<li>{{t "Write the address of the feed, RSS or Atom."}}</li><li>{{t "If you do not know it, write the one of the page and CrossBits looks for its feed."}}</li>
+  {{else if eq $kind "webhook-in"}}<li>{{t "Write the site of the program. Only links to that site are accepted."}}</li><li>{{t "CrossBits then gives you an address and a secret to put in the other program."}}</li>
+  {{else if eq $kind "webhook-out"}}<li>{{t "Write the address that waits for the message. It has to be public and with HTTPS."}}</li><li>{{t "CrossBits then gives you a secret to check that the messages are its own."}}</li>
   {{else if eq $kind "telegram"}}<li>{{t "In Telegram, ask @BotFather for a bot with /newbot. Better one only for CrossBits."}}</li><li>{{t "Add the bot to the channel as an administrator, only with the permission to post messages."}}</li>
   {{else if eq $kind "bluesky"}}<li>{{t "In Bluesky, open Settings, Privacy and security, App passwords and add one for CrossBits."}}</li><li>{{t "Do not give it access to your direct messages. The password of the account is not accepted."}}</li>
   {{else if eq $kind "mastodon"}}<li>{{t "On your server, open Preferences, Development and add a new application."}}</li><li>{{t "Leave only the permissions profile and write:statuses. Save it, open it and copy its access token."}}</li>
@@ -13,10 +16,10 @@
   </ol>
 {{if not .Existing}}
   <div class="field"><label for="name">{{t "Name"}}</label><input id="name" name="name" value="{{.Name}}" required maxlength="40" pattern="[a-z0-9][a-z0-9_\-]*" aria-describedby="name-hint"><p class="hint" id="name-hint">{{t "To know it here. Lower case letters, numbers, - and _"}}</p></div>
-  <div class="field"><label for="address">{{if eq $kind "ghost"}}{{t "Address of the blog"}}{{else if eq $kind "mastodon"}}{{t "Server"}}{{else if eq $kind "bluesky"}}{{t "Account"}}{{else}}{{t "Channel"}}{{end}}</label><input id="address" name="address" value="{{.Address}}" required placeholder="{{.Kind.Example}}" autocapitalize="none" spellcheck="false"{{if or (eq $kind "telegram") (eq $kind "discord")}} aria-describedby="address-hint"{{end}}>
+  <div class="field"><label for="address">{{if eq $kind "ghost"}}{{t "Address of the blog"}}{{else if eq $kind "rss" "webhook-out"}}{{t "Address"}}{{else if eq $kind "webhook-in"}}{{t "Site"}}{{else if eq $kind "mastodon"}}{{t "Server"}}{{else if eq $kind "bluesky"}}{{t "Account"}}{{else}}{{t "Channel"}}{{end}}</label><input id="address" name="address" value="{{.Address}}" required placeholder="{{.Kind.Example}}" autocapitalize="none" spellcheck="false"{{if or (eq $kind "telegram") (eq $kind "discord")}} aria-describedby="address-hint"{{end}}>
   {{- if eq $kind "telegram"}}<p class="hint" id="address-hint">{{t "A private one has a number such as -1001234567890"}}</p>{{else if eq $kind "discord"}}<p class="hint" id="address-hint">{{t "Only to know it here. The webhook decides where it goes."}}</p>{{end}}</div>
 {{end}}
-  <div class="field"><label for="secret">{{if eq $kind "ghost"}}Content API key{{else if eq $kind "telegram"}}{{t "Token of the bot"}}{{else if eq $kind "bluesky"}}{{t "App password"}}{{else if eq $kind "mastodon"}}{{t "Access token"}}{{else}}{{t "URL of the webhook"}}{{end}}</label><input id="secret" name="secret" type="password" required autocomplete="new-password" spellcheck="false"></div>
+{{if .Kind.Secret}}  <div class="field"><label for="secret">{{if eq $kind "ghost"}}Content API key{{else if eq $kind "telegram"}}{{t "Token of the bot"}}{{else if eq $kind "bluesky"}}{{t "App password"}}{{else if eq $kind "mastodon"}}{{t "Access token"}}{{else}}{{t "URL of the webhook"}}{{end}}</label><input id="secret" name="secret" type="password" required autocomplete="new-password" spellcheck="false"></div>{{end}}
   <p class="hint">{{t "It is tested before it is saved, without publishing anything."}}</p>
   <div class="row"><button class="button primary">{{t "Test and save"}}</button><a class="button" href="{{if .Existing}}/connections{{else}}/connect{{end}}">{{t "Go back"}}</a></div>
 </form>
