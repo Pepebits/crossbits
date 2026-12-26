@@ -388,9 +388,15 @@ func (p *panel) preview(r *request) error {
 
 type connectionRow struct {
 	store.Connection
-	Source bool
-	Hint   string
-	Alerts bool
+	Service string
+	Source  bool
+	Hint    string
+	Alerts  bool
+}
+
+type connectionsPage struct {
+	List  []connectionRow
+	Chats []connectionRow // where the notices can go
 }
 
 func (p *panel) connections(r *request) error {
@@ -399,41 +405,44 @@ func (p *panel) connections(r *request) error {
 		return err
 	}
 	alerts, _ := queue.Alerts(r.ctx, p.Store) // none is fine
-	var rows []connectionRow
+	var d connectionsPage
 	for _, c := range list {
-		rows = append(rows, connectionRow{c, service.IsSource(c), p.Hint(r.ctx, c), c.ID == alerts.ID})
+		kind, err := service.KindOf(c.Kind)
+		if err != nil {
+			return err
+		}
+		row := connectionRow{c, kind.Name, kind.Source, p.Hint(r.ctx, c), c.ID == alerts.ID}
+		d.List = append(d.List, row)
+		if service.CanAlert(c) {
+			d.Chats = append(d.Chats, row)
+		}
 	}
-	return p.render(r, http.StatusOK, "connections", "connections", rows)
-}
-
-// kinds is what can be connected. A new source or network only adds a line here.
-type kind struct {
-	ID   string
-	Name string
-	Hint text.Message
+	return p.render(r, http.StatusOK, "connections", "connections", d)
 }
 
 type kindGroup struct {
 	Title text.Message
 	Hint  text.Message
-	Kinds []kind
-}
-
-var kinds = []kindGroup{
-	{text.New("Sources"), text.New("Where the new posts come from."), []kind{
-		{service.Ghost, "Ghost", text.New("The posts of a blog, through its Content API")},
-	}},
-	{text.New("Targets"), text.New("Where they are published."), []kind{
-		{service.Telegram, "Telegram", text.New("A channel, a group or a private chat, with a bot")},
-	}},
+	Kinds []service.Kind
 }
 
 func (p *panel) connect(r *request) error {
-	return p.render(r, http.StatusOK, "connect", "connections", kinds)
+	groups := []kindGroup{
+		{Title: text.New("Sources"), Hint: text.New("Where the new posts come from.")},
+		{Title: text.New("Targets"), Hint: text.New("Where they are published.")},
+	}
+	for _, k := range service.Kinds {
+		g := &groups[1]
+		if k.Source {
+			g = &groups[0]
+		}
+		g.Kinds = append(g.Kinds, k)
+	}
+	return p.render(r, http.StatusOK, "connect", "connections", groups)
 }
 
 type connectionPage struct {
-	Kind     string
+	Kind     service.Kind
 	Name     string
 	Address  string
 	Existing *store.Connection // to replace its credential
@@ -441,16 +450,20 @@ type connectionPage struct {
 }
 
 func (p *panel) connectionNew(r *request) error {
-	kind := r.PathValue("kind")
-	if kind != service.Ghost && kind != service.Telegram {
+	kind, err := service.KindOf(r.PathValue("kind"))
+	if err != nil {
 		return errNotFound
 	}
 	return p.render(r, http.StatusOK, "connection", "connections", connectionPage{Kind: kind})
 }
 
 func (p *panel) connectionAdd(r *request) error {
-	d := connectionPage{Kind: r.PathValue("kind"), Name: r.PostFormValue("name"), Address: r.PostFormValue("address")}
-	c, err := p.NewConnection(r.ctx, d.Kind, d.Name, d.Address)
+	kind, err := service.KindOf(r.PathValue("kind"))
+	if err != nil {
+		return errNotFound
+	}
+	d := connectionPage{Kind: kind, Name: r.PostFormValue("name"), Address: r.PostFormValue("address")}
+	c, err := p.NewConnection(r.ctx, kind.ID, d.Name, d.Address)
 	var found text.Message
 	if err == nil {
 		found, err = p.AddConnection(r.ctx, c, vault.NewSecret(strings.TrimSpace(r.PostFormValue("secret"))))
@@ -476,7 +489,11 @@ func (p *panel) connectionSecret(r *request) error {
 	if err != nil {
 		return err
 	}
-	return p.render(r, http.StatusOK, "connection", "connections", connectionPage{Kind: c.Kind, Existing: &c})
+	kind, err := service.KindOf(c.Kind)
+	if err != nil {
+		return err
+	}
+	return p.render(r, http.StatusOK, "connection", "connections", connectionPage{Kind: kind, Existing: &c})
 }
 
 func (p *panel) connectionReplace(r *request) error {
@@ -486,8 +503,9 @@ func (p *panel) connectionReplace(r *request) error {
 	}
 	found, err := p.ReplaceSecret(r.ctx, c, vault.NewSecret(strings.TrimSpace(r.PostFormValue("secret"))))
 	if err != nil {
+		kind, _ := service.KindOf(c.Kind)
 		return p.render(r, http.StatusUnprocessableEntity, "connection", "connections",
-			connectionPage{Kind: c.Kind, Existing: &c, Error: text.ErrorIn(r.lang, err)})
+			connectionPage{Kind: kind, Existing: &c, Error: text.ErrorIn(r.lang, err)})
 	}
 	return p.back(r, "/connections", text.New("Saved. It works: %s", found), nil)
 }
@@ -514,8 +532,8 @@ func (p *panel) alerts(r *request) error {
 		return p.back(r, "/connections", text.New("The notices stay in the panel."), queue.SetAlerts(r.ctx, p.Store, nil))
 	}
 	c, err := p.Connection(r.ctx, name)
-	if err == nil {
-		_, err = p.Target(c)
+	if err == nil && !service.CanAlert(c) {
+		err = text.Errorf("the notices can only go to a Telegram chat")
 	}
 	if err == nil {
 		err = queue.SetAlerts(r.ctx, p.Store, &c)

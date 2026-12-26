@@ -54,6 +54,7 @@ func (f *fakeSource) Check(context.Context) (text.Message, error) { return text.
 
 type fakeTarget struct {
 	posts  []string
+	keys   []string
 	err    error
 	perDay int
 	during func()
@@ -67,6 +68,7 @@ func (f *fakeTarget) Render(i source.Item, t recipe.Template) (target.Post, erro
 }
 func (f *fakeTarget) Publish(_ context.Context, _ vault.Secret, p target.Post) (target.Result, error) {
 	f.posts = append(f.posts, p.Text)
+	f.keys = append(f.keys, p.Key)
 	if f.during != nil {
 		f.during()
 	}
@@ -336,6 +338,9 @@ func TestClearFailuresAreRetriedLaterAndLater(t *testing.T) {
 	w.tgt.err = nil
 	w.pass(5 * time.Minute)
 	w.expect(3, store.Sent)
+	if k := w.tgt.keys; k[0] == "" || k[0] != k[1] || k[1] != k[2] {
+		t.Errorf("the network cannot tell that they are the same post: %q", k)
+	}
 }
 
 func TestRetriesEnd(t *testing.T) {

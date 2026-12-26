@@ -60,7 +60,7 @@ func (t *Telegram) Render(item source.Item, tpl recipe.Template) (Post, error) {
 		return Post{}, err
 	}
 	_, err = telegramHTML(out)
-	return Post{Text: out, Link: item.URL}, err
+	return Post{Text: out, Item: item}, err
 }
 
 func (t *Telegram) Preview(post Post) string {
@@ -124,8 +124,8 @@ func (t *Telegram) call(ctx context.Context, token vault.Secret, method string, 
 
 func (t *Telegram) Publish(ctx context.Context, cred vault.Secret, post Post) (Result, error) {
 	params := map[string]any{"chat_id": t.chat, "text": post.Text, "parse_mode": "HTML"}
-	if post.Link != "" {
-		params["link_preview_options"] = map[string]any{"url": post.Link, "prefer_large_media": true}
+	if post.Item.URL != "" {
+		params["link_preview_options"] = map[string]any{"url": post.Item.URL, "prefer_large_media": true}
 	} else {
 		params["link_preview_options"] = map[string]any{"is_disabled": true}
 	}

@@ -41,6 +41,9 @@ const usage = `CrossBits publishes on other networks what is new on your blog.
 
   crossbits connection add ghost <name> --url https://example.com
   crossbits connection add telegram <name> --chat @channel
+  crossbits connection add bluesky <name> --handle @name.bsky.social
+  crossbits connection add mastodon <name> --url https://mastodon.social
+  crossbits connection add discord <name> --channel '#news'
   crossbits connection list
   crossbits connection check <name>       test it without publishing anything
   crossbits connection secret <name>      replace its credential
@@ -77,7 +80,7 @@ func main() {
 		out: os.Stdout, errOut: os.Stderr, in: os.Stdin,
 		dir: env("CROSSBITS_DATA", "/data"), keyFile: env("CROSSBITS_KEY_FILE", "/run/secrets/crossbits_key"),
 		panel: env("CROSSBITS_PANEL", ":8790"), panelURL: env("CROSSBITS_PANEL_URL", "http://127.0.0.1:8790"),
-		telegram: target.TelegramAPI, tick: 5 * time.Second,
+		telegram: target.TelegramAPI, bluesky: target.BlueskyAPI, discord: target.DiscordAPI, tick: 5 * time.Second,
 	}
 	os.Exit(a.main(ctx, os.Args[1:]))
 }
@@ -102,6 +105,8 @@ type app struct {
 
 	// Only tests change these, to use their fake servers.
 	telegram   string
+	bluesky    string
+	discord    string
 	allowLocal bool
 	tick       time.Duration
 
@@ -153,7 +158,7 @@ func (a *app) run(ctx context.Context, args []string) (err error) {
 	if a.store, err = store.Open(ctx, a.dir); err != nil {
 		return err
 	}
-	a.service = &service.Service{Store: a.store, TelegramAPI: a.telegram, Vault: a.unlock,
+	a.service = &service.Service{Store: a.store, TelegramAPI: a.telegram, BlueskyAPI: a.bluesky, DiscordAPI: a.discord, Vault: a.unlock,
 		HTTP: safehttp.New(safehttp.Options{UserAgent: "CrossBits/" + version, AllowLocal: a.allowLocal})}
 	return command(ctx, args[1:])
 }

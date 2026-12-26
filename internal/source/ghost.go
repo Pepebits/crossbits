@@ -62,6 +62,7 @@ type ghostPost struct {
 	Title       string    `json:"title"`
 	URL         string    `json:"url"`
 	Excerpt     string    `json:"excerpt"`
+	Image       string    `json:"feature_image"`
 	PublishedAt time.Time `json:"published_at"`
 	Tags        []Term    `json:"tags"`
 	Authors     []Term    `json:"authors"`
@@ -69,7 +70,7 @@ type ghostPost struct {
 
 func (p ghostPost) item() Item {
 	return Item{
-		ExternalID: p.ID, Title: strings.TrimSpace(p.Title), URL: p.URL, Excerpt: strings.TrimSpace(p.Excerpt),
+		ExternalID: p.ID, Title: strings.TrimSpace(p.Title), URL: p.URL, Excerpt: strings.TrimSpace(p.Excerpt), Image: p.Image,
 		Tags: p.Tags, Authors: p.Authors, PublishedAt: p.PublishedAt,
 	}
 }
@@ -90,7 +91,7 @@ type ghostReply struct {
 func (g *Ghost) get(ctx context.Context, path string, query url.Values) (*ghostReply, error) {
 	query.Set("key", g.key.Reveal())
 	query.Set("include", "tags,authors")
-	query.Set("fields", "id,title,url,excerpt,published_at")
+	query.Set("fields", "id,title,url,excerpt,feature_image,published_at")
 	res, err := g.http.Do(ctx, safehttp.Request{
 		Method: http.MethodGet, URL: g.base + "/ghost/api/content/posts/" + path + "?" + query.Encode(),
 		Header:  map[string]string{"Accept": "application/json", "Accept-Version": "v6.0"},

@@ -78,27 +78,22 @@ func (a *app) connectionList(ctx context.Context) error {
 }
 
 func (a *app) connectionAdd(ctx context.Context, args []string) error {
-	var url, chat string
-	pos, err := flags(args, 2, func(fs *flag.FlagSet) {
-		fs.StringVar(&url, "url", "", "")
-		fs.StringVar(&chat, "chat", "", "")
-	})
+	if len(args) == 0 {
+		return errUsage
+	}
+	kind, err := service.KindOf(args[0])
 	if err != nil {
 		return err
 	}
-	address := url
-	switch pos[0] {
-	case service.Ghost:
-		if url == "" || chat != "" {
-			return errors.New("a Ghost connection needs --url https://example.com")
-		}
-	case service.Telegram:
-		if chat == "" || url != "" {
-			return errors.New("a Telegram connection needs --chat @channel or --chat -1001234567890")
-		}
-		address = chat
+	var address string
+	pos, err := flags(args, 2, func(fs *flag.FlagSet) { fs.StringVar(&address, kind.Flag, "", "") })
+	if err != nil {
+		return err
 	}
-	c, err := a.service.NewConnection(ctx, pos[0], pos[1], address)
+	if address == "" {
+		return fmt.Errorf("a %s connection needs --%s '%s'", kind.Name, kind.Flag, kind.Example)
+	}
+	c, err := a.service.NewConnection(ctx, kind.ID, pos[1], address)
 	if err != nil {
 		return err
 	}
@@ -119,10 +114,11 @@ func (a *app) connectionAdd(ctx context.Context, args []string) error {
 }
 
 func (a *app) askSecret(kind string) (vault.Secret, error) {
-	if kind == service.Ghost {
-		return a.readSecret("Content API key: ")
+	k, err := service.KindOf(kind)
+	if err != nil {
+		return vault.Secret{}, err
 	}
-	return a.readSecret("Bot token: ")
+	return a.readSecret(k.Secret + ": ")
 }
 
 func (a *app) alerts(ctx context.Context, args []string) error {
@@ -136,8 +132,8 @@ func (a *app) alerts(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	if _, err := a.service.Target(c); err != nil {
-		return err
+	if !service.CanAlert(c) {
+		return errors.New("the notices can only go to a Telegram chat")
 	}
 	if err := queue.SetAlerts(ctx, a.store, &c); err != nil {
 		return err

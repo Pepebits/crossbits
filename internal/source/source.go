@@ -28,6 +28,7 @@ type Item struct {
 	Title       string
 	URL         string
 	Excerpt     string
+	Image       string
 	Tags        []Term
 	Authors     []Term
 	PublishedAt time.Time

@@ -92,7 +92,7 @@ main { flex: 1; }
 .choice { gap: 4px; text-decoration: none; } .choice strong { font: 700 1.2rem/1.2 var(--head); } .choice strong span { text-decoration: underline; text-underline-offset: 4px; } .choice:hover { background: var(--sunken); border-color: var(--field); }
 /* The logo of a service and its name. Each one in its own colour, and Ghost's in the ink of the theme. */
 .service { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 7px; vertical-align: bottom; }
-.logo { flex: none; fill: currentColor; } .logo.ghost { color: var(--text); } .logo.telegram { color: #26a5e4; }
+.logo { flex: none; fill: currentColor; } .logo.ghost { color: var(--text); } .logo.telegram { color: #26a5e4; } .logo.bluesky { color: #1185fe; } .logo.mastodon { color: #6364ff; } .logo.discord { color: #5865f2; }
 h2 .logo, .choice .logo { width: 26px; height: 26px; }
 .steps, .help { padding-left: 1.4rem; display: grid; gap: 8px; }
 .flow { display: flex; flex-wrap: wrap; gap: 8px; font-weight: 600; }

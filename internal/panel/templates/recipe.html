@@ -14,8 +14,8 @@
   {{else}}<div class="field"><label for="from">{{t "What is new on"}}</label><select id="from" name="from">{{range .Data.Sources}}<option value="{{.Name}}"{{if eq .Name $.Data.Form.From}} selected{{end}}>{{.Name}} · {{.Address}}</option>{{end}}</select></div>{{end}}
   <fieldset><legend>{{t "Goes to"}}</legend>
   {{range $i, $t := .Data.Targets}}<div class="target"><label class="check"><input type="checkbox" name="to" value="{{.Name}}"{{if .Chosen}} checked{{end}}> <span class="service">{{logo .Kind}}{{.Name}} <span class="muted">{{.Address}}</span></span></label>
-  <div class="field"><label for="template-{{$i}}">{{t "Text for %s" .Name}}</label><textarea id="template-{{$i}}" name="template:{{.Name}}" rows="4" spellcheck="false">{{"\n"}}{{.Template}}</textarea></div></div>{{end}}
-  <p class="hint">{{t "You can use"}} <code>{title}</code> <code>{url}</code> <code>{excerpt}</code> <code>{tags}</code> <code>{author}</code> {{t "and the HTML of Telegram, such as <b> and <i>."}}</p></fieldset>
+  <div class="field"><label for="template-{{$i}}">{{t "Text for %s" .Name}}</label><textarea id="template-{{$i}}" name="template:{{.Name}}" rows="4" spellcheck="false">{{"\n"}}{{.Template}}</textarea><p class="hint">{{if eq .Kind "telegram"}}{{t "It takes the HTML of Telegram, such as <b> and <i>."}}{{else if eq .Kind "discord"}}{{t "It takes **bold** and *italic* text."}}{{else}}{{t "Only text, without formatting."}}{{end}}</p></div></div>{{end}}
+  <p class="hint">{{t "You can use"}} <code>{title}</code> <code>{url}</code> <code>{excerpt}</code> <code>{tags}</code> <code>{author}</code></p></fieldset>
   <div class="field short"><label for="delay">{{t "Margin before it goes out, in minutes"}}</label><input id="delay" name="delay" type="number" min="0" max="1440" value="{{minutes .Data.Form.Delay}}" required inputmode="numeric" aria-describedby="delay-hint"><p class="hint" id="delay-hint">{{t "During the margin you can cancel it here, or correct or unpublish the post on the blog."}}</p></div>
   <details{{if or .Data.Form.Tags .Data.Form.ExcludeTags .Data.Form.Authors}} open{{end}}><summary>{{t "Only some posts"}}</summary>
     <p class="hint">{{t "Write slugs, separated by commas. Changing this only counts for what is published from now on."}}</p>
@@ -43,5 +43,5 @@
 {{- $item := .Item}}
 {{- range .List}}<figure class="post"><figcaption class="service">{{logo .Kind}}{{.Address}} <span class="muted">{{t "%s of %s characters" .Length .Max}}</span></figcaption>
 <div class="bubble"><div class="body">{{safe .HTML}}</div>{{with $item}}<div class="linkcard"><strong>{{.Title}}</strong>{{with .Excerpt}}<p>{{.}}</p>{{end}}</div>{{end}}</div></figure>{{end}}
-{{- if $item}}<p class="hint">{{t "It is the latest post of the blog. The card under the text is made by Telegram and may change a little."}}</p>{{end}}
+{{- if $item}}<p class="hint">{{t "It is the latest post of the blog. The card under the text is made by each network and may change a little."}}</p>{{end}}
 {{- end}}{{end}}

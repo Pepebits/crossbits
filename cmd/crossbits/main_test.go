@@ -21,6 +21,7 @@ import (
 const (
 	token    = "123456789:AAsecretsecretsecretsecretsecret"
 	ghostKey = "0123456789abcdef0123456789"
+	webhook  = "https://discord.com/api/webhooks/123456789012345678/secretsecretsecretsecretsecretsecretsecretsecret"
 )
 
 // The test binary also acts as crossbits, so the tests can kill a real process. The program that users get
@@ -28,7 +29,7 @@ const (
 func TestMain(m *testing.M) {
 	if telegram := os.Getenv("CROSSBITS_TEST_TELEGRAM"); telegram != "" {
 		a := &app{out: os.Stdout, errOut: os.Stderr, in: os.Stdin, dir: os.Getenv("CROSSBITS_DATA"),
-			keyFile: os.Getenv("CROSSBITS_KEY_FILE"), telegram: telegram, allowLocal: true, tick: 20 * time.Millisecond,
+			keyFile: os.Getenv("CROSSBITS_KEY_FILE"), telegram: telegram, bluesky: telegram, discord: telegram, allowLocal: true, tick: 20 * time.Millisecond,
 			panel: env("CROSSBITS_PANEL", "off"), panelURL: "http://127.0.0.1:8790"}
 		ctx, stop := signalContext()
 		defer stop()
@@ -100,6 +101,48 @@ func newWorldNow(t *testing.T) *world {
 			}
 			fmt.Fprint(rw, `{"ok":true,"result":{"message_id":7,"chat":{"id":-1001,"username":"testing"}}}`)
 		}
+	})
+	// The other networks. What is published there is kept as "network: text".
+	keep := func(network, text string) {
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		w.messages = append(w.messages, network+": "+text)
+	}
+	mux.HandleFunc("/xrpc/{method}", func(rw http.ResponseWriter, r *http.Request) {
+		switch r.PathValue("method") {
+		case "com.atproto.server.createSession":
+			fmt.Fprint(rw, `{"accessJwt":"jwt","did":"did:plc:x","handle":"tecnonucleous.com"}`)
+		case "com.atproto.repo.getRecord":
+			rw.WriteHeader(400)
+			fmt.Fprint(rw, `{"error":"RecordNotFound"}`)
+		case "com.atproto.repo.createRecord":
+			var m struct{ Record struct{ Text string } }
+			json.NewDecoder(r.Body).Decode(&m)
+			keep("bluesky", m.Record.Text)
+			fmt.Fprint(rw, `{"uri":"at://x"}`)
+		}
+	})
+	mux.HandleFunc("GET /api/v1/accounts/verify_credentials", func(rw http.ResponseWriter, r *http.Request) { fmt.Fprint(rw, `{"acct":"tecnonucleous"}`) })
+	mux.HandleFunc("POST /api/v1/statuses", func(rw http.ResponseWriter, r *http.Request) {
+		var m struct{ Status string }
+		json.NewDecoder(r.Body).Decode(&m)
+		if m.Status == "" {
+			rw.WriteHeader(422)
+			fmt.Fprint(rw, `{"error":"Validation failed: Text can't be blank"}`)
+			return
+		}
+		keep("mastodon", m.Status)
+		fmt.Fprintf(rw, `{"id":"1","url":"%s/@tecnonucleous/1"}`, w.srv.URL)
+	})
+	mux.HandleFunc("/webhooks/{id}/{token}", func(rw http.ResponseWriter, r *http.Request) {
+		if r.Method == "GET" {
+			fmt.Fprint(rw, `{"name":"CrossBits","guild_id":"5"}`)
+			return
+		}
+		var m struct{ Content string }
+		json.NewDecoder(r.Body).Decode(&m)
+		keep("discord", m.Content)
+		fmt.Fprint(rw, `{"id":"7","channel_id":"6"}`)
 	})
 	w.srv = httptest.NewServer(mux)
 	t.Cleanup(w.srv.Close)
@@ -423,6 +466,33 @@ func TestMemory(t *testing.T) {
 			if kb > 40<<10 {
 				t.Errorf("more than 40 MB")
 			}
+		}
+	}
+}
+
+func TestOnePostGoesToEveryNetwork(t *testing.T) {
+	w := newWorld(t)
+	w.run("abcd-efgh-2345-6789", "connection", "add", "bluesky", "sky", "--handle", "tecnonucleous.com")
+	w.run("a-token-of-mastodon", "connection", "add", "mastodon", "masto", "--url", w.srv.URL)
+	w.run(webhook, "connection", "add", "discord", "community", "--channel", "news")
+	w.run("", "recipe", "add", "all", "--from", "blog", "--to", "channel,sky,masto,community", "--delay", "0s")
+	w.publish()
+	w.serve()
+	w.wait("four sent", func() bool {
+		out := w.run("", "deliveries")
+		return strings.Contains(out, "https://t.me/testing/7") && strings.Contains(out, "https://bsky.app/profile/tecnonucleous.com/post/") &&
+			strings.Contains(out, "/@tecnonucleous/1") && strings.Contains(out, "https://discord.com/channels/5/6/7")
+	})
+	w.stays(4)
+	if out, err := w.try("", "alerts", "sky"); err == nil {
+		t.Errorf("the notices would be public: %s", out)
+	}
+	for _, bad := range [][]string{
+		{"connection", "add", "bluesky", "x", "--handle", "nobody"}, {"connection", "add", "mastodon", "x", "--url", "https://a.test/path"},
+		{"connection", "add", "discord", "x", "--channel", "a b"}, {"connection", "add", "discord", "x"}, {"connection", "add", "x", "x"}, {"connection", "add"},
+	} {
+		if out, err := w.try(webhook, bad...); err == nil {
+			t.Errorf("%v was accepted: %s", bad, out)
 		}
 	}
 }

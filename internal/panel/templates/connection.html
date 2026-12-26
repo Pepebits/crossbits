@@ -1,19 +1,22 @@
-{{define "title"}}{{if .Data.Existing}}{{t "New credential for %s" .Data.Existing.Name}}{{else if eq .Data.Kind "ghost"}}{{t "Add a Ghost blog"}}{{else}}{{t "Add a Telegram channel"}}{{end}}{{end}}
+{{define "title"}}{{if .Data.Existing}}{{t "New credential for %s" .Data.Existing.Name}}{{else}}{{t "Connect %s" .Data.Kind.Name}}{{end}}{{end}}
 {{define "content"}}
 {{with .Data}}
 {{with .Error}}<div class="note bad" role="alert"><p>{{.}}</p></div>{{end}}
 <form method="post" class="card form" autocomplete="off">
-{{if eq .Kind "ghost"}}
-  <ol class="help"><li>{{t "In Ghost, open Settings, Integrations and add a custom integration."}}</li><li>{{t "Copy its Content API key. The Admin API key is not needed and is not accepted."}}</li></ol>
-{{else}}
-  <ol class="help"><li>{{t "In Telegram, ask @BotFather for a bot with /newbot. Better one only for CrossBits."}}</li><li>{{t "Add the bot to the channel as an administrator, only with the permission to post messages."}}</li></ol>
-{{end}}
+{{$kind := .Kind.ID}}
+  <ol class="help">
+  {{if eq $kind "ghost"}}<li>{{t "In Ghost, open Settings, Integrations and add a custom integration."}}</li><li>{{t "Copy its Content API key. The Admin API key is not needed and is not accepted."}}</li>
+  {{else if eq $kind "telegram"}}<li>{{t "In Telegram, ask @BotFather for a bot with /newbot. Better one only for CrossBits."}}</li><li>{{t "Add the bot to the channel as an administrator, only with the permission to post messages."}}</li>
+  {{else if eq $kind "bluesky"}}<li>{{t "In Bluesky, open Settings, Privacy and security, App passwords and add one for CrossBits."}}</li><li>{{t "Do not give it access to your direct messages. The password of the account is not accepted."}}</li>
+  {{else if eq $kind "mastodon"}}<li>{{t "On your server, open Preferences, Development and add a new application."}}</li><li>{{t "Leave only the permissions profile and write:statuses. Save it, open it and copy its access token."}}</li>
+  {{else if eq $kind "discord"}}<li>{{t "In Discord, open the settings of the channel, Integrations, Webhooks and make one for CrossBits."}}</li><li>{{t "Copy its URL. Whoever has it can write in the channel, so do not share it."}}</li>{{end}}
+  </ol>
 {{if not .Existing}}
   <div class="field"><label for="name">{{t "Name"}}</label><input id="name" name="name" value="{{.Name}}" required maxlength="40" pattern="[a-z0-9][a-z0-9_\-]*" aria-describedby="name-hint"><p class="hint" id="name-hint">{{t "To know it here. Lower case letters, numbers, - and _"}}</p></div>
-  {{if eq .Kind "ghost"}}<div class="field"><label for="address">{{t "Address of the blog"}}</label><input id="address" name="address" type="url" value="{{.Address}}" required placeholder="https://example.com"></div>
-  {{else}}<div class="field"><label for="address">{{t "Channel"}}</label><input id="address" name="address" value="{{.Address}}" required placeholder="@channel" aria-describedby="address-hint"><p class="hint" id="address-hint">{{t "A private one has a number such as -1001234567890"}}</p></div>{{end}}
+  <div class="field"><label for="address">{{if eq $kind "ghost"}}{{t "Address of the blog"}}{{else if eq $kind "mastodon"}}{{t "Server"}}{{else if eq $kind "bluesky"}}{{t "Account"}}{{else}}{{t "Channel"}}{{end}}</label><input id="address" name="address" value="{{.Address}}" required placeholder="{{.Kind.Example}}" autocapitalize="none" spellcheck="false"{{if or (eq $kind "telegram") (eq $kind "discord")}} aria-describedby="address-hint"{{end}}>
+  {{- if eq $kind "telegram"}}<p class="hint" id="address-hint">{{t "A private one has a number such as -1001234567890"}}</p>{{else if eq $kind "discord"}}<p class="hint" id="address-hint">{{t "Only to know it here. The webhook decides where it goes."}}</p>{{end}}</div>
 {{end}}
-  <div class="field"><label for="secret">{{if eq .Kind "ghost"}}Content API key{{else}}{{t "Token of the bot"}}{{end}}</label><input id="secret" name="secret" type="password" required autocomplete="new-password" spellcheck="false"></div>
+  <div class="field"><label for="secret">{{if eq $kind "ghost"}}Content API key{{else if eq $kind "telegram"}}{{t "Token of the bot"}}{{else if eq $kind "bluesky"}}{{t "App password"}}{{else if eq $kind "mastodon"}}{{t "Access token"}}{{else}}{{t "URL of the webhook"}}{{end}}</label><input id="secret" name="secret" type="password" required autocomplete="new-password" spellcheck="false"></div>
   <p class="hint">{{t "It is tested before it is saved, without publishing anything."}}</p>
   <div class="row"><button class="button primary">{{t "Test and save"}}</button><a class="button" href="{{if .Existing}}/connections{{else}}/connect{{end}}">{{t "Go back"}}</a></div>
 </form>

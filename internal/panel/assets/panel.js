@@ -4,11 +4,14 @@
 
 // ---------- the link that opens the panel ----------
 const login = document.getElementById("login");
-if (login && location.hash.length > 1) {
+function enter() {
+  if (!login || location.hash.length < 2) return;
   login.elements.code.value = location.hash.slice(1);
   history.replaceState(null, "", location.pathname);
   login.requestSubmit();
 }
+enter();
+addEventListener("hashchange", enter); // a link opened in a tab that already shows this page
 
 // ---------- times in the zone of the reader ----------
 const format = new Intl.DateTimeFormat(document.documentElement.lang, { dateStyle: "medium", timeStyle: "short" });

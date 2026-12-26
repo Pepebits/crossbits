@@ -88,8 +88,8 @@ var spanish = map[string]string{
 	"there is no connection called %q":                                                             "no hay ninguna conexión llamada «%s»",
 	"there is nothing to retry":                                                                    "no hay nada que repetir",
 	"this page does not exist":                                                                     "esta página no existe",
-	"unknown kind %q: use ghost or telegram":                                                       "tipo desconocido «%s»: usa ghost o telegram",
-	"unknown placeholder %s: use %s":                                                               "%s no existe: usa %s",
+
+	"unknown placeholder %s: use %s": "%s no existe: usa %s",
 
 	// What a test of a connection found.
 	"@%s can post in the channel %q":                                          "@%s puede publicar en el canal «%s»",
@@ -117,7 +117,7 @@ var spanish = map[string]string{
 	"%q goes to %s now.": "«%s» sale ahora en %s.",
 	"%q is waiting in the summary. It goes out after the margin.": "«%s» está en espera en el resumen. Sale cuando acabe el margen.",
 	"Cancel": "Cancelar", "Cancelled: %q does not go to %s.": "Cancelado: «%s» no sale en %s.",
-	"Connect a Telegram channel": "Conecta un canal de Telegram", "Connect your blog": "Conecta tu blog",
+	"Connect your blog":          "Conecta tu blog",
 	"CrossBits publishes again.": "CrossBits vuelve a publicar.", "Dismiss": "Descartar", "Dismissed.": "Descartado.", "Done": "Hecho",
 	"Everything is paused. Nothing goes out until you resume it.":                   "Todo está en pausa. No sale nada hasta que lo reanudes.",
 	"Have you looked in %s and is it not there? It is going to be published again.": "¿Has mirado en %s y no está? Se va a publicar otra vez.",
@@ -147,7 +147,7 @@ var spanish = map[string]string{
 	"Dry run: it only notes what it would publish":                                            "Modo de prueba: solo apunta lo que publicaría",
 	"During the margin you can cancel it here, or correct or unpublish the post on the blog.": "Durante el margen puedes cancelarlo aquí, o corregir o despublicar el post en el blog.",
 	"Goes to": "Sale en",
-	"It is the latest post of the blog. The card under the text is made by Telegram and may change a little.": "Es el último post del blog. La tarjeta de debajo del texto la hace Telegram y puede cambiar un poco.",
+
 	"Live: it publishes by itself": "Activa: publica sola", "Lower case letters, numbers, - and _": "Minúsculas, números, - y _",
 	"Margin before it goes out, in minutes": "Margen antes de salir, en minutos", "Mode": "Modo", "More": "Más", "Name": "Nombre",
 	"Never with these tags": "Nunca con estas etiquetas", "New recipe": "Receta nueva", "Only some posts": "Solo algunos posts",
@@ -164,7 +164,7 @@ var spanish = map[string]string{
 	"To read another source, make another recipe.": "Para leer otra fuente, crea otra receta.",
 	"With any of these tags":                       "Con alguna de estas etiquetas", "With this filter, this post would not go out.": "Con este filtro, este post no saldría.",
 	"Write slugs, separated by commas. Changing this only counts for what is published from now on.": "Escribe los slugs separados por comas. Un cambio aquí solo cuenta para lo que se publique desde ahora.",
-	"You can use": "Puedes usar", "and the HTML of Telegram, such as <b> and <i>.": "y el HTML de Telegram, como <b> e <i>.",
+	"You can use": "Puedes usar",
 
 	// Connections.
 	"A channel, a group or a private chat, with a bot": "Un canal, un grupo o un chat privado, con un bot",
@@ -174,7 +174,7 @@ var spanish = map[string]string{
 	"Where the new posts come from.":               "De dónde sale lo nuevo.", "Where they are published.": "Dónde se publica.",
 	"%s was removed. Its credential is still valid: revoke it where you made it.": "%s se ha eliminado. Su credencial sigue siendo válida: anúlala donde la creaste.",
 	"A private one has a number such as -1001234567890":                           "Uno privado tiene un número como -1001234567890",
-	"Add a Ghost blog": "Añadir un blog de Ghost", "Add a Telegram channel": "Añadir un canal de Telegram",
+
 	"Add the bot to the channel as an administrator, only with the permission to post messages.": "Añade el bot al canal como administrador, solo con el permiso de publicar mensajes.",
 	"Address of the blog": "Dirección del blog", "Change the credential": "Cambiar la credencial", "Channel": "Canal",
 	"Copy its Content API key. The Admin API key is not needed and is not accepted.": "Copia su Content API key. La Admin API key no hace falta y no se acepta.",
@@ -191,4 +191,36 @@ var spanish = map[string]string{
 	"To know it here. Lower case letters, numbers, - and _": "Para reconocerla aquí. Minúsculas, números, - y _",
 	"Token of the bot": "Token del bot",
 	"Use a private chat with a bot. They are not for your readers.": "Usa un chat privado con un bot. No son para tus lectores.",
+
+	// Networks.
+	"%s accepted it but its answer was not understood": "%s lo ha aceptado, pero no se ha entendido su respuesta",
+	"%s answered %s: %s":                     "%s ha respondido %s: %s",
+	"@%s can post on %s":                     "@%s puede publicar en %s",
+	"the webhook %q can post in its channel": "el webhook «%s» puede publicar en su canal",
+	"a Bluesky app password looks like xxxx-xxxx-xxxx-xxxx (the password of the account is not valid here)": "una contraseña de aplicación de Bluesky es como xxxx-xxxx-xxxx-xxxx (la contraseña de la cuenta no sirve aquí)",
+	"that does not look like an access token of Mastodon":                                                   "eso no parece un token de acceso de Mastodon",
+	"the Bluesky account is not active: %s":                                                                 "la cuenta de Bluesky no está activa: %s",
+	"the account must look like @name.bsky.social":                                                          "la cuenta tiene que ser como @nombre.bsky.social",
+	"the channel must look like #news":                                                                      "el canal tiene que ser como #noticias",
+	"the notices can only go to a Telegram chat":                                                            "los avisos solo pueden ir a un chat de Telegram",
+	"the server must look like https://mastodon.social":                                                     "el servidor tiene que ser como https://mastodon.social",
+	"the token needs the permission %s":                                                                     "al token le falta el permiso %s",
+	"the webhook must look like https://discord.com/api/webhooks/…":                                         "el webhook tiene que ser como https://discord.com/api/webhooks/…",
+	"unknown kind %q: use one of %s":                                                                        "tipo desconocido «%s»: usa uno de estos: %s",
+	"A channel of a server, with a webhook":                                                                 "Un canal de un servidor, con un webhook",
+	"An account of any server, with an access token":                                                        "Una cuenta de cualquier servidor, con un token de acceso",
+	"An account, with an app password":                                                                      "Una cuenta, con una contraseña de aplicación",
+	"Access token":                                                                                          "Token de acceso", "Account": "Cuenta", "App password": "Contraseña de aplicación", "Server": "Servidor", "URL of the webhook": "URL del webhook",
+	"Connect %s": "Conectar %s", "Connect a network": "Conecta una red",
+	"Copy its URL. Whoever has it can write in the channel, so do not share it.":                                  "Copia su URL. Quien la tenga puede escribir en el canal, así que no la compartas.",
+	"Do not give it access to your direct messages. The password of the account is not accepted.":                 "No le des acceso a tus mensajes directos. La contraseña de la cuenta no se acepta.",
+	"In Bluesky, open Settings, Privacy and security, App passwords and add one for CrossBits.":                   "En Bluesky, abre Ajustes, Privacidad y seguridad, Contraseñas de aplicación y añade una para CrossBits.",
+	"In Discord, open the settings of the channel, Integrations, Webhooks and make one for CrossBits.":            "En Discord, abre los ajustes del canal, Integraciones, Webhooks y crea uno para CrossBits.",
+	"Leave only the permissions profile and write:statuses. Save it, open it and copy its access token.":          "Deja solo los permisos profile y write:statuses. Guárdala, ábrela y copia su token de acceso.",
+	"On your server, open Preferences, Development and add a new application.":                                    "En tu servidor, abre Preferencias, Desarrollo y añade una aplicación nueva.",
+	"Only to know it here. The webhook decides where it goes.":                                                    "Solo para reconocerlo aquí. El webhook decide dónde se publica.",
+	"It is the latest post of the blog. The card under the text is made by each network and may change a little.": "Es el último post del blog. La tarjeta de debajo del texto la hace cada red y puede cambiar un poco.",
+	"It takes **bold** and *italic* text.":                                                                        "Admite **negrita** y *cursiva*.",
+	"It takes the HTML of Telegram, such as <b> and <i>.":                                                         "Admite el HTML de Telegram, como <b> e <i>.",
+	"Only text, without formatting.":                                                                              "Solo texto, sin formato.",
 }

@@ -1,8 +1,8 @@
 <p align="center"><img src="docs/banner.png" alt="CrossBits" width="720"></p>
 
-CrossBits watches a Ghost blog and posts what is new to Telegram. LinkedIn and other networks come later. One Go binary, one SQLite file, one small Docker image that you host yourself.
+CrossBits watches a Ghost blog and posts what is new to Telegram, Bluesky, Mastodon and Discord. LinkedIn comes later. One Go binary, one SQLite file, one small Docker image that you host yourself.
 
-> **Status:** from Ghost to Telegram, with a panel. LinkedIn is next in [the plan](PLAN.md) (in Spanish). There is no published image yet.
+> **Status:** from Ghost to Telegram, Bluesky, Mastodon and Discord, with a panel. Only Telegram has been used with a real account so far. LinkedIn is next in [the plan](PLAN.md) (in Spanish). There is no published image yet.
 
 ## What it does
 
@@ -16,7 +16,14 @@ CrossBits watches a Ghost blog and posts what is new to Telegram. LinkedIn and o
 
 ## Start
 
-You need Docker, a Telegram bot made with [@BotFather](https://t.me/BotFather) that is an administrator of the channel with only the permission to post messages, and a Content API key from Ghost (Settings, Integrations, Add custom integration).
+You need Docker, a Content API key from Ghost (Settings, Integrations, Add custom integration) and the credential of at least one network:
+
+| Network | Credential | Longest text |
+|---|---|---|
+| Telegram | A bot made with [@BotFather](https://t.me/BotFather), administrator of the channel with only the permission to post messages | 4096 |
+| Bluesky | An app password (Settings, Privacy and security, App passwords), without access to direct messages. Only accounts hosted by Bluesky | 300 |
+| Mastodon | An access token of an application of yours (Preferences, Development) with only `profile` and `write:statuses` | 500 |
+| Discord | The URL of a webhook of the channel (Integrations, Webhooks) | 2000 |
 
 Create the master key and keep a copy in your password manager. Without it the stored credentials cannot be read.
 
@@ -62,6 +69,9 @@ docker exec -it crossbits crossbits connection add ghost blog --url https://exam
 
 ```bash
 docker exec -it crossbits crossbits connection add telegram channel --chat @channel
+# docker exec -it crossbits crossbits connection add bluesky sky --handle @name.bsky.social
+# docker exec -it crossbits crossbits connection add mastodon masto --url https://mastodon.social
+# docker exec -it crossbits crossbits connection add discord community --channel '#news'
 ```
 
 Join them with a recipe. Without `--dry-run` it is live from this moment.
@@ -94,7 +104,7 @@ Run them with `docker exec crossbits crossbits <command>`. `crossbits help` list
 
 ### Templates
 
-The text uses `{title}`, `{url}`, `{excerpt}`, `{tags}` and `{author}`, and Telegram's [HTML](https://core.telegram.org/bots/api#html-style). `\n` is a new line. This is the default one:
+The text uses `{title}`, `{url}`, `{excerpt}`, `{tags}` and `{author}`. Telegram takes its [HTML](https://core.telegram.org/bots/api#html-style), Discord `**bold**` and `*italic*`, and the others only text. `\n` is a new line. This is the default one for Telegram:
 
 ```
 <b>{title}</b>\n\n{url}
@@ -106,7 +116,7 @@ If a text is too long, the excerpt is cut first and then the title. The link is 
 
 ### A doubtful delivery
 
-It means that CrossBits sent the request and never learned the result: the connection dropped, Telegram answered with a server error, or the process was killed at that moment. Look at the channel, then run `mark-sent <id>` if the post is there or `retry <id> --not-published` if it is not. `docker stop` and `docker restart` do not cause it, because the service finishes the request first.
+It means that CrossBits sent the request and never learned the result: the connection dropped, the network answered with a server error, or the process was killed at that moment. Look at the channel, then run `mark-sent <id>` if the post is there or `retry <id> --not-published` if it is not. On Bluesky, `retry` looks for the post first, so it never goes out twice. Mastodon does the same during the first hour. `docker stop` and `docker restart` do not cause it, because the service finishes the request first.
 
 ## Security
 
@@ -139,4 +149,4 @@ Go is not needed on your machine:
 docker run --rm -v "$PWD:/src" -w /src golang:1.27-alpine go test -buildvcs=false ./...
 ```
 
-The tests use fake Ghost and Telegram servers, and kill a real process at each step of the queue. The only direct dependency is [`modernc.org/sqlite`](https://pkg.go.dev/modernc.org/sqlite). A new network is one file in `internal/target` that implements `Target`. To look at the panel with invented data, see `cmd/crossbits/demo_test.go`. Every text has its Spanish version in `internal/text/es.go`, and a test fails if one is missing.
+The tests use a fake Ghost and fake networks, and kill a real process at each step of the queue. The only direct dependency is [`modernc.org/sqlite`](https://pkg.go.dev/modernc.org/sqlite). A new network is one file in `internal/target` that implements `Target`, a line in `internal/service/kinds.go`, its form and its logo. To look at the panel with invented data, see `cmd/crossbits/demo_test.go`. Every text has its Spanish version in `internal/text/es.go`, and a test fails if one is missing.

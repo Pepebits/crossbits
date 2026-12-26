@@ -18,7 +18,9 @@ type Limits struct {
 
 type Post struct {
 	Text string
-	Link string
+	Item source.Item // for the card of its link. Without one, the text goes alone
+	// Key is the same every time a delivery is tried. A network that understands it does not publish twice.
+	Key string
 }
 
 type Result struct {
@@ -53,6 +55,7 @@ const (
 
 type Error struct {
 	Outcome Outcome
+	Status  int           // the HTTP answer, if there was one
 	After   time.Duration // for Retry, the least time to wait when the network says it
 	Err     error
 }

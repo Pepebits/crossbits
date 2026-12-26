@@ -68,7 +68,7 @@ func newWorld(t *testing.T) *world {
 	v, err := vault.FromBase64(base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{7}, 32)))
 	w.check(err)
 	w.check(db.Unlock(ctx, v))
-	w.s = &service.Service{Store: db, HTTP: safehttp.New(safehttp.Options{AllowLocal: true}), TelegramAPI: w.remote.URL,
+	w.s = &service.Service{Store: db, HTTP: safehttp.New(safehttp.Options{AllowLocal: true}), TelegramAPI: w.remote.URL, BlueskyAPI: w.remote.URL, DiscordAPI: w.remote.URL,
 		Vault: func(context.Context) (*vault.Vault, error) { return v, nil }}
 	w.panel = httptest.NewServer(New(w.s, slog.New(slog.NewTextHandler(&w.log, nil)), "test"))
 	t.Cleanup(w.panel.Close)
@@ -263,11 +263,13 @@ func TestFromNothingToARecipe(t *testing.T) {
 	_, page = w.get("/connect")
 	w.has(page, `href="/connect/ghost"`)
 	w.has(page, `href="/connect/telegram"`)
-	for _, group := range kinds {
-		for _, k := range group.Kinds {
-			if logo(k.ID) == "" {
-				t.Errorf("%s has no logo", k.Name)
-			}
+	for _, k := range service.Kinds {
+		if logo(k.ID) == "" {
+			t.Errorf("%s has no logo", k.Name)
+		}
+		status, form := w.get("/connect/" + k.ID)
+		if status != 200 || !strings.Contains(form, k.Example) || !regexp.MustCompile(`<ol class="help">\s*<li>[^<]+</li><li>[^<]+</li>\s*</ol>`).MatchString(form) {
+			t.Errorf("%s has no complete form: %d", k.Name, status)
 		}
 	}
 	status, page := w.post("/connect/ghost", "name", "blog", "address", w.remote.URL, "secret", "ffffffffffffffffffffffffff")

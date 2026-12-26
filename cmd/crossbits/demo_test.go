@@ -27,6 +27,9 @@ func TestDemo(t *testing.T) {
 		p := w.posts[len(w.posts)-1]
 		p["title"], p["excerpt"], p["url"] = title, excerpt, fmt.Sprintf("%s/post-%d/", w.srv.URL, len(w.posts))
 	}
+	w.run("abcd-efgh-2345-6789", "connection", "add", "bluesky", "sky", "--handle", "@tecnonucleous.com")
+	w.run("mastodon-token-for-the-demo", "connection", "add", "mastodon", "masto", "--url", w.srv.URL)
+	w.run(webhook, "connection", "add", "discord", "community", "--channel", "#noticias")
 	w.run("", "recipe", "add", "blog-to-channel", "--from", "blog", "--to", "channel", "--delay", "0s")
 	post("Feliz Navidad y gracias por seguir ahí", "")
 	w.serve()

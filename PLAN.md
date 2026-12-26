@@ -2,7 +2,7 @@
 
 Servicio propio que detecta cuando se publica algo (un post de Ghost, una entrada RSS, un webhook) y lo publica en Telegram, LinkedIn y otras redes. Un binario en Go, una base SQLite y una imagen de Docker.
 
-Estado: **fase 1 construida y probada en @gymder**, y panel de la fase 2 construido. Falta ver salir solo un post nuevo, y LinkedIn. Plan escrito el 25 de diciembre de 2026.
+Estado: **fase 1 construida y probada en @gymder**, panel de la fase 2 construido, y Bluesky, Mastodon y Discord adelantados de la fase 4. Falta ver salir solo un post nuevo, probar las tres redes nuevas con cuentas reales, y LinkedIn. Plan escrito el 25 de diciembre de 2026.
 
 ## 1. Resumen
 
@@ -226,7 +226,9 @@ Red propia de Docker, sin compartirla con otros contenedores. Los webhooks entra
 | Telegram | Bot administrador del canal | 4.096 caracteres, 1.024 con foto | Gratis | 1 |
 | LinkedIn, página de empresa | Community Management API, con aprobación | Por verificar | Gratis | 2 |
 | Webhook firmado | Secreto propio | | Gratis | 3 |
-| Bluesky, Mastodon, Discord | Contraseña de aplicación, token o webhook | Por verificar | Por verificar | 4 |
+| Bluesky | Contraseña de aplicación | 300 caracteres | Gratis | Hecho, sin probar con cuenta real |
+| Mastodon | Token con `profile` y `write:statuses` | 500 caracteres | Gratis | Hecho, sin probar con cuenta real |
+| Discord | URL de un webhook | 2.000 caracteres | Gratis | Hecho, sin probar con cuenta real |
 | LinkedIn, perfil | OAuth 2.0, reconectar cada 60 días | 150 peticiones al día | Gratis | Solo si rechazan la página |
 | Threads, Facebook, Instagram | App de Meta | Por verificar | Por verificar | 5 |
 
@@ -255,7 +257,7 @@ Cada fase termina con algo que se puede usar.
 - *Hecho cuando:* otro proyecto, por ejemplo TapBits o los lanzamientos de GitHub, lo usa sin tocar código.
 
 **Fase 4. Versión 1.0 pública**
-- Bluesky, Mastodon y Discord. Documentación e imagen para amd64 y arm64.
+- Bluesky, Mastodon y Discord (adelantados el 26-12-2026). Documentación e imagen para amd64 y arm64.
 - *Hecho cuando:* alguien que no soy yo lo instala siguiendo el README.
 
 **Fase 5. Según haga falta**
@@ -288,7 +290,7 @@ Tomadas por Daniel el 25-12-2026.
 
 ## 12. Para seguir en una conversación nueva
 
-> Lee `PLAN.md` entero y el `README.md`. La fase 1 y el panel están construidos. Falta LinkedIn de la fase 2. No publiques en ningún canal real sin preguntarme.
+> Lee `PLAN.md` entero y el `README.md`. La fase 1, el panel, Bluesky, Mastodon y Discord están construidos. Falta LinkedIn de la fase 2. No publiques en ningún canal real sin preguntarme.
 
 ## Archivos
 

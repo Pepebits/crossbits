@@ -14,15 +14,11 @@ import (
 	"github.com/Pepebits/crossbits/internal/safehttp"
 	"github.com/Pepebits/crossbits/internal/source"
 	"github.com/Pepebits/crossbits/internal/store"
-	"github.com/Pepebits/crossbits/internal/target"
 	"github.com/Pepebits/crossbits/internal/text"
 	"github.com/Pepebits/crossbits/internal/vault"
 )
 
 const (
-	Ghost    = "ghost"
-	Telegram = "telegram"
-
 	DefaultDelay = 10 * time.Minute
 	MaxDelay     = 24 * time.Hour
 )
@@ -31,26 +27,19 @@ type Service struct {
 	Store       *store.Store
 	HTTP        *safehttp.Client
 	TelegramAPI string
+	BlueskyAPI  string
+	DiscordAPI  string
 	// Vault gives the master key when an action needs it. Most do not.
 	Vault func(context.Context) (*vault.Vault, error)
 }
 
 // ---------- connections ----------
 
-func IsSource(c store.Connection) bool { return c.Kind == Ghost }
-
 func (s *Service) Source(c store.Connection, secret vault.Secret) (source.Source, error) {
 	if !IsSource(c) {
 		return nil, text.Errorf("%s is not a source", c.Name)
 	}
 	return source.NewGhost(s.HTTP, c.Address, secret), nil
-}
-
-func (s *Service) Target(c store.Connection) (target.Target, error) {
-	if c.Kind != Telegram {
-		return nil, text.Errorf("%s is not a target", c.Name)
-	}
-	return target.NewTelegram(s.HTTP, s.TelegramAPI, c.Address), nil
 }
 
 var validName = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,39}$`)
@@ -77,18 +66,15 @@ func (s *Service) NewConnection(ctx context.Context, kind, name, address string)
 	if err := checkName(c.Name); err != nil {
 		return c, err
 	}
-	var err error
-	switch kind {
-	case Ghost:
-		c.Address, err = source.NormalizeURL(c.Address)
-	case Telegram:
-		err = target.ValidTelegramChat(c.Address)
-	default:
-		err = text.Errorf("unknown kind %q: use ghost or telegram", kind)
-	}
+	k, err := KindOf(kind)
 	if err != nil {
 		return c, err
 	}
+	address, err = k.address(c.Address)
+	if err != nil {
+		return c, err // with the address as it was written
+	}
+	c.Address = address
 	if _, err := s.Store.Connection(ctx, c.Name); !errors.Is(err, store.ErrNotFound) {
 		if err == nil {
 			err = store.ErrExists
@@ -109,9 +95,6 @@ func (s *Service) check(ctx context.Context, c store.Connection, secret vault.Se
 			return text.Message{}, err
 		}
 		return src.Check(ctx)
-	}
-	if err := target.ValidTelegramToken(secret); err != nil {
-		return text.Message{}, err
 	}
 	tgt, err := s.Target(c)
 	if err != nil {

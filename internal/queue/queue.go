@@ -21,9 +21,9 @@ import (
 
 const (
 	PollEvery   = 2 * time.Minute
-	MaxAge      = 48 * time.Hour // an older item is never published by itself
-	MaxPerHour  = 3              // more items than this in an hour pause the recipe
-	sendTimeout = 20 * time.Second
+	MaxAge      = 48 * time.Hour   // an older item is never published by itself
+	MaxPerHour  = 3                // more items than this in an hour pause the recipe
+	sendTimeout = 25 * time.Second // less than the grace of docker stop
 
 	metaHeartbeat = "heartbeat"
 	metaAlerts    = "alert_connection"
@@ -363,6 +363,7 @@ func (e *Engine) publish(ctx context.Context, d store.Delivery) error {
 		return err // not ok: it was cancelled a moment ago
 	}
 	d.Attempts++
+	post.Key = fmt.Sprintf("crossbits-%d-%s", d.ID, d.ExternalID)
 	sendCtx, cancel := context.WithTimeout(ctx, sendTimeout)
 	defer cancel()
 	result, err := tgt.Publish(sendCtx, cred, post)
