@@ -5,10 +5,10 @@
 {{with .Data.Error}}{{if not (or (eq $field "delay") (eq $field "name"))}}{{template "form-error" .}}{{end}}{{end}}
 {{with $recipe}}
 {{if .Paused}}<div class="note warn"><p><strong>{{t "The recipe is paused"}}</strong>: {{msg .PauseReason}}.{{if $.Data.Pending}} {{t "%s deliveries wait." $.Data.Pending}}{{end}}</p>
-<form method="post" action="/recipes/{{.ID}}/resume" class="row">{{if $.Data.Pending}}<button class="button primary" name="pending" value="send">{{t "Resume and publish them"}}</button><button class="button" name="pending" value="discard">{{t "Resume and discard them"}}</button>{{else}}<button class="button primary">{{t "Resume"}}</button>{{end}}</form></div>{{end}}
+<form method="post" action="/recipes/{{.ID}}/resume" class="row">{{if $.Data.Pending}}<button class="button primary" name="pending" value="send">{{t "Resume and publish them"}}</button><button class="button" name="pending" value="discard" data-danger data-confirm="{{t "What waits in this recipe is cancelled. You can publish it later from the history."}}" data-yes="{{t "Resume and discard them"}}">{{t "Resume and discard them"}}</button>{{else}}<button class="button primary">{{t "Resume"}}</button>{{end}}</form></div>{{end}}
 {{end}}
 <div class="columns">
-<form method="post" class="card form" id="recipe" data-preview="/preview">
+<form method="post" class="card form" id="recipe" data-preview="/preview" data-guard{{if .Data.Error}}="changed"{{end}}>
   {{if $recipe}}<div class="fixed"><strong>{{t "What is new on"}}</strong><input type="hidden" name="from" value="{{.Data.Form.From}}">
   {{range .Data.Sources}}{{if eq .Name $.Data.Form.From}}<span class="service">{{logo .Kind}}{{.Name}} <span class="muted">{{.Address}}</span></span>{{end}}{{end}}<p class="hint">{{t "To read another source, make another recipe."}}</p></div>
   {{else}}<div class="field"><label for="from">{{t "What is new on"}}</label><select id="from" name="from">{{range .Data.Sources}}<option value="{{.Name}}"{{if eq .Name $.Data.Form.From}} selected{{end}}>{{.Name}} · {{.Address}}</option>{{end}}</select></div>{{end}}

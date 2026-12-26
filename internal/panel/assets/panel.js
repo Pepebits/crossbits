@@ -42,28 +42,66 @@ const dialog = document.getElementById("confirm");
 let asked = null;
 document.addEventListener("submit", (event) => {
   const form = event.target;
-  if (!form.dataset.confirm || form === asked) return;
+  const button = event.submitter;
+  const from = button?.dataset.confirm ? button : form; // the question is of the form, or only of one of its buttons
+  if (!from.dataset.confirm || form.elements.confirmed) return;
   event.preventDefault();
-  document.getElementById("confirm-text").textContent = form.dataset.confirm;
+  document.getElementById("confirm-text").textContent = from.dataset.confirm;
   const yes = document.getElementById("confirm-yes");
-  yes.textContent = form.dataset.yes;
-  yes.className = "danger" in form.dataset ? "button danger" : "button primary";
-  asked = form;
+  yes.textContent = from.dataset.yes;
+  yes.className = "danger" in from.dataset ? "button danger" : "button primary";
+  asked = { form, button };
   dialog.returnValue = "";
   dialog.showModal();
 });
 dialog.addEventListener("close", () => {
-  const form = asked;
-  if (dialog.returnValue === "yes") form.requestSubmit();
+  const { form, button } = asked;
   asked = null;
+  if (dialog.returnValue !== "yes") return;
+  const said = document.createElement("input"); // the server asks again without it
+  said.type = "hidden";
+  said.name = "confirmed";
+  said.value = "yes";
+  form.append(said);
+  form.requestSubmit(button);
+});
+
+// ---------- nobody leaves without saving by mistake ----------
+const unsaved = new Set(document.querySelectorAll('form[data-guard="changed"]')); // it came back with an error
+document.addEventListener("input", (event) => {
+  const form = event.target.form;
+  if (form && "guard" in form.dataset) unsaved.add(form);
+});
+const once = document.getElementById("once"); // a secret that is not shown again
+if (once) {
+  unsaved.add(once);
+  once.addEventListener("copy", () => unsaved.delete(once));
+  once.querySelector("[data-seen]").addEventListener("click", () => unsaved.delete(once));
+}
+addEventListener("beforeunload", (event) => {
+  if (!unsaved.size) return;
+  event.preventDefault();
+  setTimeout(ready); // it only runs if somebody stays, and then every button has to work again
 });
 
 // ---------- a form is sent once, and says that it is working ----------
+function ready() {
+  for (const form of document.querySelectorAll("form[data-sent]")) {
+    delete form.dataset.sent;
+    form.querySelector("[name=confirmed]")?.remove();
+  }
+  for (const button of document.querySelectorAll("[data-label]")) {
+    button.innerHTML = button.dataset.label;
+    button.removeAttribute("aria-disabled");
+    delete button.dataset.label;
+  }
+}
 document.addEventListener("submit", (event) => {
   const form = event.target;
   if (event.defaultPrevented || form.method === "dialog") return;
   if (form.dataset.sent) return event.preventDefault();
   form.dataset.sent = "yes";
+  unsaved.delete(form);
   const button = event.submitter ?? form.querySelector("button:not([type=button])");
   if (!button?.dataset.busy) return;
   button.dataset.label = button.innerHTML;
@@ -72,12 +110,7 @@ document.addEventListener("submit", (event) => {
   announce(button.dataset.busy);
 });
 addEventListener("pageshow", (event) => {
-  if (!event.persisted) return; // somebody came back to a page that was kept as it was
-  for (const form of document.querySelectorAll("form[data-sent]")) delete form.dataset.sent;
-  for (const button of document.querySelectorAll("[data-label]")) {
-    button.innerHTML = button.dataset.label;
-    button.removeAttribute("aria-disabled");
-  }
+  if (event.persisted) ready(); // somebody came back to a page that was kept as it was
 });
 
 // ---------- copy, show a credential, and insert a part in a text ----------
@@ -90,6 +123,7 @@ document.addEventListener("click", async (event) => {
     let message = words.copied;
     try {
       await navigator.clipboard.writeText(document.getElementById(button.dataset.copy).textContent);
+      if (button.dataset.copy === "secret" || button.dataset.copy === "example") unsaved.delete(once);
     } catch {
       message = words.notCopied;
     }
@@ -126,12 +160,6 @@ for (const code of document.querySelectorAll("code[data-insert]")) {
 // ---------- the preview, while somebody writes ----------
 const recipe = document.getElementById("recipe");
 if (recipe) {
-  let changed = false;
-  recipe.addEventListener("input", () => (changed = true));
-  recipe.addEventListener("submit", () => (changed = false));
-  addEventListener("beforeunload", (event) => {
-    if (changed) event.preventDefault();
-  });
   let timer = 0;
   let quiet = 0;
   let running = null;

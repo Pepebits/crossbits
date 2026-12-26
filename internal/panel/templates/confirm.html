@@ -1,0 +1,9 @@
+{{define "title"}}{{t "Are you sure?"}}{{end}}
+{{define "content"}}
+{{with .Data}}<form method="post" action="{{.Action}}" class="card form">
+  <p>{{msg .Question}}</p>
+  {{range $name, $values := .Fields}}{{range $values}}<input type="hidden" name="{{$name}}" value="{{.}}">{{end}}{{end}}
+  <input type="hidden" name="confirmed" value="yes">
+  <div class="row"><button class="button{{if .Danger}} danger{{else}} primary{{end}}">{{msg .Yes}}</button><a class="button" href="{{.Back}}">{{t "Go back"}}</a></div>
+</form>{{end}}
+{{end}}

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"fmt"
+	"html"
 	"io"
 	"log/slog"
 	"net/http"
@@ -282,7 +283,7 @@ func TestFromNothingToARecipe(t *testing.T) {
 	w.has(page, "…cret")
 	_, page = w.post("/connections/1/check")
 	w.has(page, "blog works: latest post")
-	_, page = w.post("/connections/2/remove")
+	_, page = w.post("/connections/2/remove", "confirmed", "yes")
 	w.has(page, "remove the recipe first")
 
 	_, page = w.get("/recipes/1")
@@ -314,7 +315,7 @@ func TestFromNothingToARecipe(t *testing.T) {
 	if strings.Contains(page, "<html") {
 		t.Error("the preview is a whole page")
 	}
-	_, page = w.post("/recipes/1/remove")
+	_, page = w.post("/recipes/1/remove", "confirmed", "yes")
 	w.has(page, "was removed")
 }
 
@@ -322,9 +323,9 @@ func TestDeliveriesInThePanel(t *testing.T) {
 	w := newWorld(t)
 	w.enter()
 	w.connect()
-	_, page := w.post("/recipes/1/deliver")
+	_, page := w.post("/recipes/1/deliver", "confirmed", "yes")
 	w.has(page, "is waiting in the summary")
-	_, page = w.post("/recipes/1/deliver")
+	_, page = w.post("/recipes/1/deliver", "confirmed", "yes")
 	w.has(page, "is not repeated")
 	_, page = w.post("/deliveries/1/cancel")
 	w.has(page, "Cancelled:")
@@ -332,7 +333,7 @@ func TestDeliveriesInThePanel(t *testing.T) {
 	w.has(page, "only a pending delivery")
 	_, page = w.get("/history")
 	w.has(page, "Publish it")
-	_, page = w.post("/deliveries/1/retry", "from", "history")
+	_, page = w.post("/deliveries/1/retry", "from", "history", "confirmed", "yes")
 	w.has(page, "goes to channel now")
 
 	if ok, err := w.s.Store.StartSending(ctx, 1); !ok || err != nil {
@@ -443,4 +444,61 @@ func TestTheFirstStepsLeadToARecipe(t *testing.T) {
 	if status != http.StatusUnprocessableEntity {
 		t.Errorf("status %d", status)
 	}
+}
+
+// Every question of a dialog is also asked by the server, with the same words, and nothing is done before.
+func TestNothingImportantIsDoneByOneClick(t *testing.T) {
+	w := newWorld(t)
+	w.enter()
+	w.connect()
+	_, page := w.post("/connect/webhook-in", "address", "https://shop.example")
+	secret := regexp.MustCompile(`whsec_[^<]+`).FindString(html.UnescapeString(page))
+	w.post("/recipes/1/deliver", "confirmed", "yes")
+	w.post("/recipes/1/pause")
+	asks := regexp.MustCompile(`(?s)<form method="post" action="([^"]+)"([^>]*)>(.*?)</form>`)
+	question := regexp.MustCompile(`data-confirm="([^"]+)"`)
+	field := regexp.MustCompile(`name="([^"]+)" value="([^"]+)"`)
+	seen := map[string]bool{}
+	look := func(path string) {
+		_, page := w.get(path)
+		for _, m := range asks.FindAllStringSubmatch(page, -1) {
+			q := question.FindStringSubmatch(m[2] + m[3])
+			if q == nil {
+				continue
+			}
+			var form []string
+			for _, f := range field.FindAllStringSubmatch(m[3], -1) {
+				if f[2] != "send" {
+					form = append(form, f[1], f[2])
+				}
+			}
+			_, answer := w.post(m[1], form...)
+			w.has(answer, "Are you sure?")
+			w.has(answer, "<p>"+q[1]+"</p>")
+			w.has(answer, `action="`+m[1]+`"`)
+			for i := 0; i < len(form); i += 2 {
+				w.has(answer, fmt.Sprintf(`name="%s" value="%s"`, form[i], form[i+1]))
+			}
+			seen[regexp.MustCompile(`\d+`).ReplaceAllString(m[1], "N")] = true
+		}
+	}
+	look("/recipes/1")
+	look("/connections/3")
+	if d, err := w.s.Store.Delivery(ctx, 1); err != nil || d.State != store.Pending {
+		t.Errorf("a question changed the delivery: %+v %v", d, err)
+	}
+	c, err := w.s.Store.ConnectionByID(ctx, 3)
+	w.check(err)
+	v, err := w.s.Vault(ctx)
+	w.check(err)
+	if now, err := c.Secret(v); err != nil || now.Reveal() != secret {
+		t.Errorf("a question changed the secret: %v", err)
+	}
+	w.post("/deliveries/1/cancel")
+	look("/history")
+	if len(seen) != 6 {
+		t.Errorf("questions asked: %v", seen)
+	}
+	_, page = w.post("/connections/3/remove", "confirmed", "yes")
+	w.has(page, "shop was removed")
 }

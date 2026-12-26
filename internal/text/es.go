@@ -336,4 +336,6 @@ var spanish = map[string]string{
 	"Write their names, separated by commas. Changing this only counts for what is published from now on.": "Escribe sus nombres, separados por comas. Los cambios solo cuentan para lo que se publique a partir de ahora.",
 	"opens in another tab": "se abre en otra pestaña",
 	"what is written":      "lo escrito",
+	"Are you sure?":        "¿Seguro?",
+	"What waits in this recipe is cancelled. You can publish it later from the history.": "Lo que está en espera en esta receta se cancela. Puedes publicarlo después desde el historial.",
 }

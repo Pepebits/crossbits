@@ -78,6 +78,26 @@ func (p *panel) after(r *request, c store.Connection) (to string, next flash, er
 	return "/connections", flash{Link: q + c.Name, Do: text.New("Use it in a recipe")}, nil
 }
 
+// ---------- questions ----------
+
+// question is what an action asks before it is done.
+type question struct {
+	Text, Yes text.Message
+	Danger    bool
+	Back      string // where "no" goes
+}
+
+// confirmed tells whether somebody already said yes. If not, it asks. With JavaScript the question was in a
+// dialog and this page is never seen, and without it nothing is done by a single click.
+func (p *panel) confirmed(r *request, section string, q question) (bool, error) {
+	if r.PostFormValue("confirmed") == "yes" {
+		return true, nil
+	}
+	return false, p.render(r, http.StatusOK, "confirm", section, map[string]any{
+		"Question": q.Text, "Yes": q.Yes, "Danger": q.Danger, "Back": q.Back, "Action": r.URL.Path, "Fields": r.PostForm,
+	})
+}
+
 // ---------- home ----------
 
 func (p *panel) home(r *request) error {
@@ -161,6 +181,16 @@ func (p *panel) delivery(r *request) error {
 	case "cancel":
 		return p.back(r, to, text.New("Cancelled: %q does not go to %s.", d.Title, d.TargetName), p.Cancel(r.ctx, id))
 	case "retry":
+		q := question{Text: text.New("%q goes to %s now, without a margin.", d.Title, d.TargetName), Yes: text.New("Publish"), Back: to}
+		if d.State == store.Doubtful {
+			q.Text, q.Yes = text.New("Have you looked in %s and is it not there? It is going to be published again.", d.TargetName), text.New("Publish again")
+		}
+		// A failed one is known not to be there. A doubtful one without the answer is refused below.
+		if d.State != store.Failed && (d.State != store.Doubtful || r.PostFormValue("not_published") == "yes") {
+			if yes, err := p.confirmed(r, "history", q); !yes {
+				return err
+			}
+		}
 		err := p.Retry(r.ctx, d, r.PostFormValue("not_published") == "yes")
 		return p.back(r, to, text.New("%q goes to %s now.", d.Title, d.TargetName), err)
 	case "sent":
@@ -374,11 +404,25 @@ func (p *panel) recipeDo(r *request) error {
 		_, err := p.Store.Pause(r.ctx, rec.ID, text.New("by hand"))
 		return p.back(r, page, text.New("The recipe is paused."), err)
 	case "resume":
+		if r.PostFormValue("pending") == "discard" {
+			q := question{Text: text.New("What waits in this recipe is cancelled. You can publish it later from the history."), Yes: text.New("Resume and discard them"), Danger: true, Back: page}
+			if yes, err := p.confirmed(r, "recipes", q); !yes {
+				return err
+			}
+		}
 		pending := map[string]service.Pending{"send": service.SendPending, "discard": service.DiscardPending}[r.PostFormValue("pending")]
 		return p.back(r, page, text.New("The recipe works again."), p.ResumeRecipe(r.ctx, rec, pending))
 	case "remove":
+		q := question{Text: text.New("Remove the recipe %s? What waits is cancelled. The history stays.", rec.Name), Yes: text.New("Remove"), Danger: true, Back: page}
+		if yes, err := p.confirmed(r, "recipes", q); !yes {
+			return err
+		}
 		return p.back(r, "/recipes", text.New("The recipe %s was removed.", rec.Name), p.Store.RemoveRecipe(r.ctx, rec.ID))
 	case "deliver":
+		q := question{Text: text.New("The latest item goes to the targets of this recipe after its margin."), Yes: text.New("Publish"), Back: page}
+		if yes, err := p.confirmed(r, "recipes", q); !yes {
+			return err
+		}
 		src, err := p.SourceOf(r.ctx, rec)
 		if err != nil {
 			return p.back(r, page, text.Message{}, err)
@@ -673,6 +717,12 @@ func (p *panel) connectionReplace(r *request) error {
 	if err != nil {
 		return err
 	}
+	if kind.Generated {
+		q := question{Text: text.New("The old secret stops working at once."), Yes: text.New("Make a new secret"), Danger: true, Back: "/connections/" + r.PathValue("id")}
+		if yes, err := p.confirmed(r, "connections", q); !yes {
+			return err
+		}
+	}
 	secret := r.secret(kind)
 	found, err := p.ReplaceSecret(r.ctx, c, secret)
 	if err != nil {
@@ -694,9 +744,15 @@ func (p *panel) connectionDo(r *request) error {
 		found, err := p.CheckConnection(r.ctx, c)
 		return p.back(r, "/connections", text.New("%s works: %s", c.Name, found), err)
 	case "remove":
+		q := question{Text: text.New("Remove %s?", c.Name), Yes: text.New("Remove"), Danger: true, Back: "/connections/" + r.PathValue("id")}
 		done := text.New("%s was removed.", c.Name)
-		if k, err := service.KindOf(c.Kind); err == nil && k.Secret != "" {
+		k, err := service.KindOf(c.Kind)
+		if err == nil && k.Secret != "" {
+			q.Text = text.New("Remove %s and its credential?", c.Name)
 			done = text.New("%s was removed. Its credential is still valid: revoke it where you made it.", c.Name)
+		}
+		if yes, err := p.confirmed(r, "connections", q); !yes {
+			return err
 		}
 		return p.back(r, "/connections", done, p.Store.RemoveConnection(r.ctx, c.ID))
 	}

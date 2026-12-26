@@ -11,7 +11,7 @@
 <a class="button" href="/connections/{{.ID}}">{{t "Edit"}}<span class="sr-only"> {{.Name}}</span></a></div></li>{{end}}</ul>
 {{else}}<div class="card"><p>{{if eq .Of "source"}}{{t "There is no source yet."}}{{else}}{{t "There is no target yet."}}{{end}}</p><div class="row"><a class="button" href="/connect?of={{.Of}}">{{if eq .Of "source"}}{{t "Connect a source"}}{{else}}{{t "Connect a target"}}{{end}}</a></div></div>{{end}}</section>
 {{end}}
-{{if .Data.Chats}}<form method="post" action="/alerts" class="card form"><h2>{{t "Notices"}}</h2>
+{{if .Data.Chats}}<form method="post" action="/alerts" class="card form" data-guard><h2>{{t "Notices"}}</h2>
 <div class="field"><label for="target">{{t "Send the notices to a chat too"}}</label><select id="target" name="target" aria-describedby="alerts-hint"><option value="">{{t "No, only in the panel"}}</option>{{range .Data.Chats}}<option value="{{.Name}}"{{if .Alerts}} selected{{end}}>{{.Name}} · {{.Address}}</option>{{end}}</select>
 <p class="hint" id="alerts-hint">{{t "Use a private chat with a bot. They are not for your readers."}}</p></div>
 <div class="row"><button class="button">{{t "Save"}}</button></div></form>{{end}}
