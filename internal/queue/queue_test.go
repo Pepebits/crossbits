@@ -64,6 +64,11 @@ type fakeTarget struct {
 	err    error
 	perDay int
 	during func()
+
+	renewals int
+	renewErr error
+	renewing func()
+	until    time.Time
 }
 
 func (f *fakeTarget) Limits() target.Limits            { return target.Limits{MaxChars: 1000, PerDay: f.perDay} }
@@ -82,6 +87,16 @@ func (f *fakeTarget) Publish(_ context.Context, _ vault.Secret, p target.Post) (
 }
 func (f *fakeTarget) Check(context.Context, vault.Secret) (text.Message, error) {
 	return text.Message{}, nil
+}
+func (f *fakeTarget) Accept(_ context.Context, s vault.Secret) (vault.Secret, time.Time, error) {
+	return s, time.Time{}, nil
+}
+func (f *fakeTarget) Renew(context.Context, vault.Secret) (vault.Secret, time.Time, error) {
+	f.renewals++
+	if f.renewing != nil {
+		f.renewing()
+	}
+	return vault.NewSecret("renewed"), f.until, f.renewErr
 }
 func (f *fakeTarget) Preview(p target.Post) string { return p.Text }
 
@@ -601,5 +616,95 @@ func TestAnItemIsOnlyWrittenWhenItChanges(t *testing.T) {
 	item.Title = "Corrected"
 	if w.pass(PollEvery); title() != "Corrected" {
 		t.Errorf("a correction was lost: %s", title())
+	}
+}
+
+// expiring gives the target a credential that lasts some days.
+func (w *world) expiring(days int) {
+	c, err := w.Store.Connection(ctx, "channel")
+	w.check(err)
+	c.ExpiresAt = w.now.Add(time.Duration(days) * 24 * time.Hour)
+	w.check(w.Store.SetSecret(ctx, w.Vault, c, vault.NewSecret("first")))
+}
+
+func (w *world) credential() (string, time.Time) {
+	c, err := w.Store.Connection(ctx, "channel")
+	w.check(err)
+	s, err := c.Secret(w.Vault)
+	w.check(err)
+	return s.Reveal(), c.ExpiresAt
+}
+
+const day = 24 * time.Hour
+
+func TestACredentialIsRenewedLongBeforeItExpires(t *testing.T) {
+	w := newWorld(t, nil)
+	w.pass(0)
+	w.expiring(60)
+	w.pass(6 * day)
+	if w.tgt.renewals != 0 {
+		t.Fatal("too early")
+	}
+	w.tgt.until = w.now.Add(61 * day)
+	w.pass(2 * day)
+	if s, until := w.credential(); s != "renewed" || !until.Equal(w.tgt.until) || w.tgt.renewals != 1 {
+		t.Fatalf("%s until %s, %d times", s, until, w.tgt.renewals)
+	}
+	w.pass(day)
+	if w.tgt.renewals != 1 {
+		t.Error("it was renewed again")
+	}
+}
+
+func TestACredentialThatCannotBeRenewed(t *testing.T) {
+	w := newWorld(t, nil)
+	w.expiring(50)
+	w.tgt.renewErr = &target.Error{Outcome: target.Retry, Err: errors.New("down")}
+	w.pass(0)
+	w.pass(time.Hour)
+	if w.tgt.renewals != 1 || w.noticed("cannot be renewed") {
+		t.Fatalf("a failure that may pass: %d tries", w.tgt.renewals)
+	}
+	w.pass(44 * day)
+	if !w.noticed("cannot be renewed") {
+		t.Fatal("no notice in the last week")
+	}
+	w.pass(7 * day)
+	w.pass(day)
+	if n := w.tgt.renewals; n != 2 || !w.noticed("stopped working") {
+		t.Fatalf("expired: %d tries", n)
+	}
+	list, err := w.Store.Notices(ctx, 100)
+	w.check(err)
+	if len(list) != 2 {
+		t.Errorf("%d notices", len(list))
+	}
+
+	// Somebody saves another one, and Meta refuses it days later.
+	w.expiring(50)
+	w.tgt.renewErr = &target.Error{Outcome: target.Rejected, Err: errors.New("revoked")}
+	w.pass(day)
+	if !w.noticed("revoked") {
+		t.Error("a refusal is not told at once")
+	}
+	w.tgt.renewErr, w.tgt.until = nil, w.now.Add(60*day)
+	w.pass(day)
+	if !w.noticed("is renewed") {
+		t.Error("it does not say that it works again")
+	}
+}
+
+func TestRenewingDoesNotUndoWhatAPersonSaved(t *testing.T) {
+	w := newWorld(t, nil)
+	w.expiring(50)
+	w.tgt.until = w.now.Add(60 * day)
+	w.tgt.renewing = func() {
+		c, err := w.Store.Connection(ctx, "channel")
+		w.check(err)
+		w.check(w.Store.SetSecret(ctx, w.Vault, c, vault.NewSecret("by hand")))
+	}
+	w.pass(0)
+	if s, _ := w.credential(); s != "by hand" {
+		t.Errorf("the credential is %q", s)
 	}
 }

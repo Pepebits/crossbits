@@ -60,6 +60,17 @@ func newWorld(t *testing.T) *world {
 			"getChatMember": `{"ok":true,"result":{"can_post_messages":true}}`,
 		}[r.PathValue("method")])
 	})
+	mux.HandleFunc("GET /v1.0/me", func(rw http.ResponseWriter, r *http.Request) { fmt.Fprint(rw, `{"id":"17","username":"blog"}`) })
+	mux.HandleFunc("GET /v1.0/debug_token", func(rw http.ResponseWriter, r *http.Request) {
+		lasts := time.Hour
+		if r.URL.Query().Get("input_token") == threadsLong {
+			lasts = 60 * 24 * time.Hour
+		}
+		fmt.Fprintf(rw, `{"data":{"is_valid":true,"expires_at":%d,"scopes":["threads_basic","threads_content_publish"]}}`, time.Now().Add(lasts).Unix())
+	})
+	mux.HandleFunc("GET /access_token", func(rw http.ResponseWriter, r *http.Request) {
+		fmt.Fprintf(rw, `{"access_token":"%s","expires_in":5183944}`, threadsLong)
+	})
 	w.remote = httptest.NewServer(mux)
 	t.Cleanup(w.remote.Close)
 
@@ -69,7 +80,7 @@ func newWorld(t *testing.T) *world {
 	v, err := vault.FromBase64(base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{7}, 32)))
 	w.check(err)
 	w.check(db.Unlock(ctx, v))
-	w.s = &service.Service{Store: db, HTTP: safehttp.New(safehttp.Options{AllowLocal: true}), TelegramAPI: w.remote.URL, BlueskyAPI: w.remote.URL, DiscordAPI: w.remote.URL,
+	w.s = &service.Service{Store: db, HTTP: safehttp.New(safehttp.Options{AllowLocal: true}), TelegramAPI: w.remote.URL, BlueskyAPI: w.remote.URL, DiscordAPI: w.remote.URL, ThreadsAPI: w.remote.URL,
 		Vault: func(context.Context) (*vault.Vault, error) { return v, nil }}
 	w.panel = httptest.NewServer(New(w.s, slog.New(slog.NewTextHandler(&w.log, nil)), "test"))
 	t.Cleanup(w.panel.Close)
@@ -269,7 +280,7 @@ func TestFromNothingToARecipe(t *testing.T) {
 			t.Errorf("%s has no logo", k.Name)
 		}
 		status, form := w.get("/connect/" + k.ID)
-		if status != 200 || !strings.Contains(form, k.Example) || !regexp.MustCompile(`<ol class="help">\s*<li>[^<]+</li><li>[^<]+</li>\s*</ol>`).MatchString(form) {
+		if status != 200 || !strings.Contains(form, k.Example) || !regexp.MustCompile(`<ol class="help">\s*(<li>[^<]+</li>){2,}\s*</ol>`).MatchString(form) {
 			t.Errorf("%s has no complete form: %d", k.Name, status)
 		}
 	}
@@ -501,4 +512,32 @@ func TestNothingImportantIsDoneByOneClick(t *testing.T) {
 	}
 	_, page = w.post("/connections/3/remove", "confirmed", "yes")
 	w.has(page, "shop was removed")
+}
+
+const threadsLong = "THAAlongsecretsecretsecretsecretsecretZD"
+
+func TestThreadsChangesATokenOfAnHour(t *testing.T) {
+	w := newWorld(t)
+	w.enter()
+	const short = "THAAshortsecretsecretsecretsecretsecret"
+	_, page := w.get("/connect/threads")
+	w.has(page, `name="app_secret"`)
+	status, page := w.post("/connect/threads", "address", "blog", "secret", short)
+	w.has(page, "that token only lasts an hour")
+	if status != http.StatusUnprocessableEntity {
+		t.Errorf("status %d", status)
+	}
+	_, page = w.post("/connect/threads", "address", "blog", "secret", short, "app_secret", "0123456789abcdefsecret0123456789")
+	w.has(page, "@blog can post on Threads")
+	_, page = w.get("/connections")
+	w.has(page, "It renews by itself before.")
+	c, err := w.s.Connection(ctx, "blog")
+	w.check(err)
+	v, err := w.s.Vault(ctx)
+	w.check(err)
+	if s, err := c.Secret(v); err != nil || s.Reveal() != threadsLong {
+		t.Errorf("the token of an hour was saved, or the secret of the app: %v", err)
+	}
+	_, page = w.post("/connections/1/secret", "secret", short)
+	w.has(page, "that token only lasts an hour")
 }

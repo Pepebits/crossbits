@@ -47,6 +47,7 @@ const usage = `CrossBits publishes on other networks what is new on your blog.
   crossbits connection add bluesky <name> --handle @name.bsky.social
   crossbits connection add mastodon <name> --url https://mastodon.social
   crossbits connection add discord <name> --channel '#news'
+  crossbits connection add threads <name> --handle @name
   crossbits connection add webhook-out <name> --url https://example.com/hook
   crossbits connection list
   crossbits connection check <name>       test it without publishing anything
@@ -85,7 +86,7 @@ func main() {
 		dir: env("CROSSBITS_DATA", "/data"), keyFile: env("CROSSBITS_KEY_FILE", "/run/secrets/crossbits_key"),
 		panel: env("CROSSBITS_PANEL", ":8790"), panelURL: env("CROSSBITS_PANEL_URL", "http://127.0.0.1:8790"),
 		hooks: env("CROSSBITS_HOOKS", "off"), hooksURL: env("CROSSBITS_HOOKS_URL", "http://127.0.0.1:8791"),
-		telegram: target.TelegramAPI, bluesky: target.BlueskyAPI, discord: target.DiscordAPI, tick: 5 * time.Second,
+		telegram: target.TelegramAPI, bluesky: target.BlueskyAPI, discord: target.DiscordAPI, threads: target.ThreadsAPI, tick: 5 * time.Second,
 	}
 	os.Exit(a.main(ctx, os.Args[1:]))
 }
@@ -114,6 +115,7 @@ type app struct {
 	telegram   string
 	bluesky    string
 	discord    string
+	threads    string
 	allowLocal bool
 	tick       time.Duration
 
@@ -165,7 +167,7 @@ func (a *app) run(ctx context.Context, args []string) (err error) {
 	if a.store, err = store.Open(ctx, a.dir); err != nil {
 		return err
 	}
-	a.service = &service.Service{Store: a.store, TelegramAPI: a.telegram, BlueskyAPI: a.bluesky, DiscordAPI: a.discord, Vault: a.unlock,
+	a.service = &service.Service{Store: a.store, TelegramAPI: a.telegram, BlueskyAPI: a.bluesky, DiscordAPI: a.discord, ThreadsAPI: a.threads, Vault: a.unlock,
 		HTTP: safehttp.New(safehttp.Options{UserAgent: "CrossBits/" + version, AllowLocal: a.allowLocal})}
 	if a.hooks != "off" {
 		a.service.HooksURL = a.hooksURL

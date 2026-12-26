@@ -24,7 +24,7 @@ type Mastodon struct {
 }
 
 func NewMastodon(client *safehttp.Client, base string) *Mastodon {
-	return &Mastodon{api: api{client, "Mastodon", mastodonError}, base: base}
+	return &Mastodon{api: api{http: client, name: "Mastodon", describe: mastodonError}, base: base}
 }
 
 func mastodonError(b []byte) string {

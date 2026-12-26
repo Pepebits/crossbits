@@ -30,6 +30,7 @@ type network struct {
 	*httptest.Server
 	answers map[string]string // "200 {…}", or "cut" to drop the connection
 	calls   []call
+	during  func(what string) // before it answers
 }
 
 func newNetwork(t *testing.T, answers map[string]string) *network {
@@ -38,6 +39,9 @@ func newNetwork(t *testing.T, answers map[string]string) *network {
 		b, _ := io.ReadAll(r.Body)
 		c := call{r.Method + " " + r.URL.Path, r.Header, string(b)}
 		n.calls = append(n.calls, c)
+		if n.during != nil {
+			n.during(c.what)
+		}
 		answer, ok := n.answers[c.what]
 		if !ok {
 			t.Errorf("unexpected call: %s", c.what)
@@ -75,25 +79,42 @@ func (n *network) last(what string) call {
 }
 
 const (
-	bLogin  = "POST /xrpc/com.atproto.server.createSession"
-	bGet    = "GET /xrpc/com.atproto.repo.getRecord"
-	bUpload = "POST /xrpc/com.atproto.repo.uploadBlob"
-	bCreate = "POST /xrpc/com.atproto.repo.createRecord"
-	mMe     = "GET /api/v1/accounts/verify_credentials"
-	mPost   = "POST /api/v1/statuses"
-	dGet    = "GET /webhooks/123456789012345678/" + hookToken
-	dPost   = "POST /webhooks/123456789012345678/" + hookToken
+	bLogin   = "POST /xrpc/com.atproto.server.createSession"
+	bGet     = "GET /xrpc/com.atproto.repo.getRecord"
+	bUpload  = "POST /xrpc/com.atproto.repo.uploadBlob"
+	bCreate  = "POST /xrpc/com.atproto.repo.createRecord"
+	mMe      = "GET /api/v1/accounts/verify_credentials"
+	mPost    = "POST /api/v1/statuses"
+	dGet     = "GET /webhooks/123456789012345678/" + hookToken
+	dPost    = "POST /webhooks/123456789012345678/" + hookToken
+	tMe      = "GET /v1.0/me"
+	tDebug   = "GET /v1.0/debug_token"
+	tPrepare = "POST /v1.0/17/threads"
+	tStatus  = "GET /v1.0/18"
+	tPublish = "POST /v1.0/17/threads_publish"
+	tLink    = "GET /v1.0/19"
+	tChange  = "GET /access_token"
+	tRenew   = "GET /refresh_access_token"
 
+	threadsLong = "THAAlongsecretsecretsecretsecretsecretZD"
 	hookToken   = "secretsecretsecretsecretsecretsecretsecretsecret"
 	appPassword = "abcd-efgh-2345-6789"
 	accessToken = "secret-access-token-of-mastodon"
 )
+
+var threadsToken60 = threadsDebug(60*24*time.Hour, "threads_basic,threads_content_publish")
+
+func threadsDebug(lasts time.Duration, scopes string) string {
+	return fmt.Sprintf(`200 {"data":{"is_valid":true,"expires_at":%d,"scopes":["%s"]}}`, time.Now().Add(lasts).Unix(), strings.ReplaceAll(scopes, ",", `","`))
+}
 
 func good() map[string]string {
 	return map[string]string{
 		bLogin: `200 {"accessJwt":"jwt","did":"did:plc:x","handle":"blog.test","active":true}`, bGet: `400 {"error":"RecordNotFound"}`,
 		bUpload: `200 {"blob":{"$type":"blob","size":3}}`, bCreate: `200 {"uri":"at://did:plc:x/app.bsky.feed.post/1"}`,
 		mMe: `200 {"acct":"blog"}`, mPost: `200 {"id":"9","url":"https://elsewhere.test/@blog/9"}`,
+		tMe: `200 {"id":"17","username":"blog"}`, tDebug: threadsToken60, tPrepare: `200 {"id":"18"}`, tStatus: `200 {"status":"FINISHED"}`,
+		tPublish: `200 {"id":"19"}`, tLink: `200 {"permalink":"https://www.threads.com/@blog/post/x"}`,
 		dGet: `200 {"name":"CrossBits","guild_id":"5"}`, dPost: `200 {"id":"7","channel_id":"6"}`,
 	}
 }
@@ -112,6 +133,11 @@ func networks() []tested {
 		{"Bluesky", func(n *network) Target { return NewBluesky(client, n.URL, "@blog.test") }, appPassword, bCreate, bLogin},
 		{"Mastodon", func(n *network) Target { return NewMastodon(client, n.URL) }, accessToken, mPost, ""},
 		{"Discord", func(n *network) Target { return NewDiscord(client, n.URL) }, "https://discord.com/api/webhooks/123456789012345678/" + hookToken, dPost, dGet},
+		{"Threads", func(n *network) Target {
+			to := NewThreads(client, n.URL, "@blog")
+			to.wait = time.Millisecond
+			return to
+		}, threadsLong, tPublish, tPrepare},
 	}
 }
 
@@ -193,9 +219,10 @@ func TestCheckPublishesNothing(t *testing.T) {
 		if _, err := x.target(n).Check(t.Context(), vault.NewSecret(x.secret)); err != nil {
 			t.Errorf("%s: %v", x.name, err)
 		}
-		if n.count(bCreate)+n.count(dPost) > 0 || n.count(mPost) > 0 && !strings.Contains(n.last(mPost).body, `"status":""`) {
+		if n.count(bCreate)+n.count(dPost)+n.count(tPrepare)+n.count(tPublish) > 0 || n.count(mPost) > 0 && !strings.Contains(n.last(mPost).body, `"status":""`) {
 			t.Errorf("%s: the check published something: %+v", x.name, n.calls)
 		}
+		answers[tDebug] = threadsDebug(60*24*time.Hour, "threads_basic")
 		answers[bLogin], answers[mPost], answers[dGet] = `401 {"error":"AuthenticationRequired"}`, `403 {}`, `404 {"message":"Unknown Webhook"}`
 		if found, err := x.target(n).Check(t.Context(), vault.NewSecret(x.secret)); err == nil {
 			t.Errorf("%s says it works: %s", x.name, found)
@@ -312,6 +339,7 @@ func TestAddresses(t *testing.T) {
 		{BlueskyAddress, "Blog.bsky.social", "@blog.bsky.social"}, {BlueskyAddress, "@blog.test", "@blog.test"}, {BlueskyAddress, "blog", ""}, {BlueskyAddress, "a b.c", ""},
 		{MastodonAddress, "Mastodon.social", "https://mastodon.social"}, {MastodonAddress, "https://m.test/", "https://m.test"}, {MastodonAddress, "https://m.test/@me", ""},
 		{MastodonAddress, "https://a:b@m.test", ""}, {MastodonAddress, "", ""}, {MastodonAddress, "ftp://m.test", ""},
+		{ThreadsAddress, "Tecno.nucleous_", "@tecno.nucleous_"}, {ThreadsAddress, "@a b", ""}, {ThreadsAddress, "", ""}, {ThreadsAddress, "https://threads.com/@a", ""},
 		{DiscordAddress, "news", "#news"}, {DiscordAddress, "#noticias-ñ", "#noticias-ñ"}, {DiscordAddress, "a b", ""}, {DiscordAddress, "", ""},
 	} {
 		if got, err := c.check(c.in); got != c.want || (err == nil) != (c.want != "") {

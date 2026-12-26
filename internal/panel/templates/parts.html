@@ -20,14 +20,18 @@
   {{else if eq .ID "telegram"}}<li>{{t "In Telegram, ask @BotFather for a bot with /newbot. Better one only for CrossBits."}}</li><li>{{t "Add the bot to the channel as an administrator, only with the permission to post messages."}}</li>
   {{else if eq .ID "bluesky"}}<li>{{t "In Bluesky, open Settings, Privacy and security, App passwords and add one for CrossBits."}}</li><li>{{t "Do not give it access to your direct messages. The password of the account is not accepted."}}</li>
   {{else if eq .ID "mastodon"}}<li>{{t "On your server, open Preferences, Development and add a new application."}}</li><li>{{t "Leave only the permissions profile and write:statuses. Save it, open it and copy its access token."}}</li>
-  {{else if eq .ID "discord"}}<li>{{t "In Discord, open the settings of the channel, Integrations, Webhooks and make one for CrossBits."}}</li><li>{{t "Copy its URL. Whoever has it can write in the channel, so do not share it."}}</li>{{end}}
+  {{else if eq .ID "discord"}}<li>{{t "In Discord, open the settings of the channel, Integrations, Webhooks and make one for CrossBits."}}</li><li>{{t "Copy its URL. Whoever has it can write in the channel, so do not share it."}}</li>
+  {{else if eq .ID "threads"}}<li>{{t "Make a Meta app with the use case Access the Threads API and add the permission threads_content_publish."}}</li><li>{{t "In its App roles, add your account as a Threads Tester. Accept the invitation in Threads, in Account settings, Website permissions."}}</li><li>{{t "In the settings of the use case, generate a token for your account. Your profile has to be public."}}</li>{{end}}
   </ol>
   {{with .Page}}<p><a class="roomy" href="{{.}}" rel="noreferrer" target="_blank">{{t "Open the page where it is made"}}{{template "away"}}</a></p>{{end}}{{end}}
 
 {{/* The dot is the page of a connection. The error of a credential has its own place, and it is never sent back. */}}
-{{define "secret"}}<div class="field"><label for="secret">{{if eq .Kind.ID "ghost"}}Content API key{{else if eq .Kind.ID "telegram"}}{{t "Token of the bot"}}{{else if eq .Kind.ID "bluesky"}}{{t "App password"}}{{else if eq .Kind.ID "mastodon"}}{{t "Access token"}}{{else}}{{t "URL of the webhook"}}{{end}}</label>
+{{define "secret"}}<div class="field"><label for="secret">{{if eq .Kind.ID "ghost"}}Content API key{{else if eq .Kind.ID "telegram"}}{{t "Token of the bot"}}{{else if eq .Kind.ID "bluesky"}}{{t "App password"}}{{else if eq .Kind.ID "mastodon" "threads"}}{{t "Access token"}}{{else}}{{t "URL of the webhook"}}{{end}}</label>
   <div class="with-button"><input id="secret" name="secret" type="password" required autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"{{if eq .Field "secret"}} aria-invalid="true" aria-describedby="secret-error" autofocus{{else if .Error}} aria-describedby="secret-again"{{end}}><button type="button" class="button scripted" data-reveal="secret" aria-pressed="false">{{t "Show"}}<span class="sr-only"> {{t "what is written"}}</span></button></div>
-  {{if eq .Field "secret"}}{{template "field-error" (dict "ID" "secret" "Text" .Error)}}{{else if .Error}}<p class="hint" id="secret-again">{{t "Write it again: it is never sent back to the page."}}</p>{{end}}</div>{{end}}
+  {{if eq .Field "secret"}}{{template "field-error" (dict "ID" "secret" "Text" .Error)}}{{else if .Error}}<p class="hint" id="secret-again">{{t "Write it again: it is never sent back to the page."}}</p>{{end}}</div>
+{{if eq .Kind.ID "threads"}}  <div class="field"><label for="app-secret">{{t "Secret of the Threads app"}} <span class="optional">{{t "(optional)"}}</span></label>
+  <div class="with-button"><input id="app-secret" name="app_secret" type="password" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" aria-describedby="app-secret-hint"><button type="button" class="button scripted" data-reveal="app-secret" aria-pressed="false">{{t "Show"}}<span class="sr-only"> {{t "what is written"}}</span></button></div>
+  <p class="hint" id="app-secret-hint">{{t "Only if the token lasts an hour. It is used once, to get one of 60 days, and it is not saved."}}</p></div>{{end}}{{end}}
 
 {{define "badge"}}<span class="badge {{.}}">{{state .}}</span>{{end}}
 

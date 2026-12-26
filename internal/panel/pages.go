@@ -518,6 +518,8 @@ type connectionRow struct {
 	Recipes []store.Recipe // the ones that use it
 }
 
+func (c connectionRow) Expired() bool { return time.Now().After(c.ExpiresAt) }
+
 type connectionsPage struct {
 	Groups []connectionGroup
 	Chats  []connectionRow // where the notices can go
@@ -643,7 +645,8 @@ func (r *request) secret(kind service.Kind) vault.Secret {
 	if kind.Generated {
 		return service.NewSecret()
 	}
-	return vault.NewSecret(strings.TrimSpace(r.PostFormValue("secret")))
+	// Threads may need two. They go together, as the command takes them.
+	return vault.NewSecret(strings.TrimSpace(r.PostFormValue("secret") + " " + r.PostFormValue("app_secret")))
 }
 
 // showSecret is the only page with a credential, right after CrossBits makes it. It is the answer to the form

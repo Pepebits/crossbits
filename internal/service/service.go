@@ -13,6 +13,7 @@ import (
 	"github.com/Pepebits/crossbits/internal/safehttp"
 	"github.com/Pepebits/crossbits/internal/source"
 	"github.com/Pepebits/crossbits/internal/store"
+	"github.com/Pepebits/crossbits/internal/target"
 	"github.com/Pepebits/crossbits/internal/text"
 	"github.com/Pepebits/crossbits/internal/vault"
 	"github.com/Pepebits/crossbits/internal/webhook"
@@ -29,6 +30,7 @@ type Service struct {
 	TelegramAPI string
 	BlueskyAPI  string
 	DiscordAPI  string
+	ThreadsAPI  string
 	HooksURL    string // how other programs reach the incoming webhooks. Empty when they are off
 	// Vault gives the master key when an action needs it. Most do not.
 	Vault func(context.Context) (*vault.Vault, error)
@@ -100,6 +102,21 @@ func (s *Service) check(ctx context.Context, c store.Connection, secret vault.Se
 	return tgt.Check(ctx, secret)
 }
 
+// accept turns what a person wrote into the credential to keep, and notes in c when it expires.
+func (s *Service) accept(ctx context.Context, c *store.Connection, written vault.Secret) (secret vault.Secret, err error) {
+	if IsSource(*c) {
+		return written, nil
+	}
+	tgt, err := s.Target(*c)
+	if err != nil {
+		return written, err
+	}
+	if x, ok := tgt.(target.Expiring); ok {
+		written, c.ExpiresAt, err = x.Accept(ctx, written)
+	}
+	return written, err
+}
+
 // NewSecret makes the credential of a kind that has it generated.
 func NewSecret() vault.Secret { return webhook.NewSecret() }
 
@@ -107,6 +124,10 @@ func (s *Service) AddConnection(ctx context.Context, c store.Connection, secret 
 	v, err := s.Vault(ctx)
 	if err != nil {
 		return text.Message{}, err
+	}
+	secret, err = s.accept(ctx, &c, secret)
+	if err != nil {
+		return text.Message{}, text.Errorf("nothing was saved: %s", err)
 	}
 	found, err := s.check(ctx, c, secret)
 	// Somebody wrote the address of the page, or an old one of the feed.
@@ -133,6 +154,10 @@ func (s *Service) ReplaceSecret(ctx context.Context, c store.Connection, secret 
 	v, err := s.Vault(ctx)
 	if err != nil {
 		return text.Message{}, err
+	}
+	secret, err = s.accept(ctx, &c, secret)
+	if err != nil {
+		return text.Message{}, text.Errorf("nothing was changed: %s", err)
 	}
 	found, err := s.check(ctx, c, secret)
 	if err != nil {

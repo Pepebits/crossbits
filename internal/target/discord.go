@@ -30,7 +30,7 @@ type Discord struct {
 }
 
 func NewDiscord(client *safehttp.Client, base string) *Discord {
-	return &Discord{api: api{client, "Discord", discordError}, base: base}
+	return &Discord{api: api{http: client, name: "Discord", describe: discordError}, base: base}
 }
 
 func discordError(b []byte) string {

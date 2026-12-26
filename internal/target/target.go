@@ -40,6 +40,14 @@ type Target interface {
 	Check(ctx context.Context, cred vault.Secret) (text.Message, error)
 }
 
+// Expiring is a Target whose credential stops working on a date.
+type Expiring interface {
+	// Accept takes what a person wrote and returns what has to be kept and until when it works.
+	Accept(ctx context.Context, written vault.Secret) (vault.Secret, time.Time, error)
+	// Renew returns the credential that replaces a working one.
+	Renew(ctx context.Context, cred vault.Secret) (vault.Secret, time.Time, error)
+}
+
 // Outcome is what a failed Publish means for the queue.
 type Outcome int
 

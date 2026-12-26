@@ -37,7 +37,7 @@ type Bluesky struct {
 }
 
 func NewBluesky(client *safehttp.Client, base, address string) *Bluesky {
-	return &Bluesky{api: api{client, "Bluesky", blueskyError}, base: base, handle: strings.TrimPrefix(address, "@")}
+	return &Bluesky{api: api{http: client, name: "Bluesky", describe: blueskyError}, base: base, handle: strings.TrimPrefix(address, "@")}
 }
 
 func blueskyError(b []byte) string {

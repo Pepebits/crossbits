@@ -24,6 +24,10 @@ const (
 	token    = "123456789:AAsecretsecretsecretsecretsecret"
 	ghostKey = "0123456789abcdef0123456789"
 	webhook  = "https://discord.com/api/webhooks/123456789012345678/secretsecretsecretsecretsecretsecretsecretsecret"
+
+	shortToken = "THAAshortsecretsecretsecretsecretsecret"
+	longToken  = "THAAlongsecretsecretsecretsecretsecretZD"
+	appSecret  = "0123456789abcdefsecret0123456789"
 )
 
 // The test binary also acts as crossbits, so the tests can kill a real process. The program that users get
@@ -31,7 +35,7 @@ const (
 func TestMain(m *testing.M) {
 	if telegram := os.Getenv("CROSSBITS_TEST_TELEGRAM"); telegram != "" {
 		a := &app{out: os.Stdout, errOut: os.Stderr, in: os.Stdin, dir: os.Getenv("CROSSBITS_DATA"),
-			keyFile: os.Getenv("CROSSBITS_KEY_FILE"), telegram: telegram, bluesky: telegram, discord: telegram, allowLocal: true, tick: 20 * time.Millisecond,
+			keyFile: os.Getenv("CROSSBITS_KEY_FILE"), telegram: telegram, bluesky: telegram, discord: telegram, threads: telegram, allowLocal: true, tick: 20 * time.Millisecond,
 			panel: env("CROSSBITS_PANEL", "off"), panelURL: "http://127.0.0.1:8790",
 			hooks: env("CROSSBITS_HOOKS", "off"), hooksURL: "http://hooks.test"}
 		ctx, stop := signalContext()
@@ -50,6 +54,7 @@ type world struct {
 	mu       sync.Mutex
 	posts    []map[string]any
 	messages []string
+	prepared string // on Threads, until it is published
 	onGet    func() // while the post is read again
 	onSend   func() // while the message is sent
 	output   bytes.Buffer
@@ -136,6 +141,43 @@ func newWorldNow(t *testing.T) *world {
 		}
 		keep("mastodon", m.Status)
 		fmt.Fprintf(rw, `{"id":"1","url":"%s/@tecnonucleous/1"}`, w.srv.URL)
+	})
+	mux.HandleFunc("GET /v1.0/{what}", func(rw http.ResponseWriter, r *http.Request) {
+		switch r.PathValue("what") {
+		case "me":
+			fmt.Fprint(rw, `{"id":"17","username":"tecnonucleous"}`)
+		case "debug_token":
+			lasts := 60 * 24 * time.Hour
+			if r.URL.Query().Get("input_token") == shortToken {
+				lasts = time.Hour
+			}
+			fmt.Fprintf(rw, `{"data":{"is_valid":true,"expires_at":%d,"scopes":["threads_basic","threads_content_publish"]}}`, time.Now().Add(lasts).Unix())
+		case "18":
+			fmt.Fprint(rw, `{"status":"FINISHED"}`)
+		case "19":
+			fmt.Fprint(rw, `{"permalink":"https://www.threads.com/@tecnonucleous/post/abc"}`)
+		}
+	})
+	mux.HandleFunc("GET /access_token", func(rw http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("client_secret") != appSecret {
+			rw.WriteHeader(400)
+			fmt.Fprint(rw, `{"error":{"message":"Error validating client secret.","code":1}}`)
+			return
+		}
+		fmt.Fprintf(rw, `{"access_token":"%s","expires_in":5183944}`, longToken)
+	})
+	mux.HandleFunc("POST /v1.0/17/threads", func(rw http.ResponseWriter, r *http.Request) {
+		w.mu.Lock()
+		w.prepared = r.FormValue("text")
+		w.mu.Unlock()
+		fmt.Fprint(rw, `{"id":"18"}`)
+	})
+	mux.HandleFunc("POST /v1.0/17/threads_publish", func(rw http.ResponseWriter, r *http.Request) {
+		w.mu.Lock()
+		text := w.prepared
+		w.mu.Unlock()
+		keep("threads", text)
+		fmt.Fprint(rw, `{"id":"19"}`)
 	})
 	mux.HandleFunc("/page", func(rw http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(rw, `<html><link rel="alternate" type="application/rss+xml" href="/feed.xml">`)
@@ -496,15 +538,25 @@ func TestOnePostGoesToEveryNetwork(t *testing.T) {
 	w.run("abcd-efgh-2345-6789", "connection", "add", "bluesky", "sky", "--handle", "tecnonucleous.com")
 	w.run("a-token-of-mastodon", "connection", "add", "mastodon", "masto", "--url", w.srv.URL)
 	w.run(webhook, "connection", "add", "discord", "community", "--channel", "news")
-	w.run("", "recipe", "add", "all", "--from", "blog", "--to", "channel,sky,masto,community", "--delay", "0s")
+	if out, err := w.try(shortToken, "connection", "add", "threads", "hilos", "--handle", "tecnonucleous"); err == nil || !strings.Contains(out, "only lasts an hour") {
+		t.Errorf("a token of an hour: %s", out)
+	}
+	if out, err := w.try(shortToken+" "+appSecret, "connection", "add", "threads", "hilos", "--handle", "somebody"); err == nil || !strings.Contains(out, "not of @somebody") {
+		t.Errorf("the token of another account: %s", out)
+	}
+	w.run(shortToken+" "+appSecret, "connection", "add", "threads", "hilos", "--handle", "tecnonucleous")
+	if out := w.run("", "connection", "list"); !strings.Contains(out, longToken[len(longToken)-4:]) {
+		t.Errorf("which token was saved? %s", out)
+	}
+	w.run("", "recipe", "add", "all", "--from", "blog", "--to", "channel,sky,masto,community,hilos", "--delay", "0s")
 	w.publish()
 	w.serve()
-	w.wait("four sent", func() bool {
+	w.wait("five sent", func() bool {
 		out := w.run("", "deliveries")
 		return strings.Contains(out, "https://t.me/testing/7") && strings.Contains(out, "https://bsky.app/profile/tecnonucleous.com/post/") &&
-			strings.Contains(out, "/@tecnonucleous/1") && strings.Contains(out, "https://discord.com/channels/5/6/7")
+			strings.Contains(out, "/@tecnonucleous/1") && strings.Contains(out, "https://discord.com/channels/5/6/7") && strings.Contains(out, "https://www.threads.com/@tecnonucleous/post/abc")
 	})
-	w.stays(4)
+	w.stays(5)
 	if out, err := w.try("", "alerts", "sky"); err == nil {
 		t.Errorf("the notices would be public: %s", out)
 	}

@@ -5,7 +5,7 @@
 {{range $g := .Data.Groups}}<section class="stack" aria-labelledby="{{.Of}}-title"><h2 id="{{.Of}}-title">{{msg .Title}}</h2>
 {{if .List}}<ul class="cards">{{range .List}}
 <li class="card"><h3 class="service">{{logo .Kind}}{{.Name}}</h3>
-<dl><dt>{{.Service}}</dt><dd>{{.Address}}</dd>{{with .HookURL}}<dt>{{t "Receives at"}}</dt><dd>{{.}}</dd>{{end}}{{with .Hint}}<dt>{{t "Credential"}}</dt><dd><code>{{.}}</code></dd>{{end}}
+<dl><dt>{{.Service}}</dt><dd>{{.Address}}</dd>{{with .HookURL}}<dt>{{t "Receives at"}}</dt><dd>{{.}}</dd>{{end}}{{with .Hint}}<dt>{{t "Credential"}}</dt><dd><code>{{.}}</code></dd>{{end}}{{if not .ExpiresAt.IsZero}}<dt>{{t "Works until"}}</dt><dd>{{template "when" .ExpiresAt}}{{if .Expired}}. {{t "Make another one."}}{{else}}. {{t "It renews by itself before."}}{{end}}</dd>{{end}}
 <dt>{{t "Used in"}}</dt><dd>{{range $i, $r := .Recipes}}{{if $i}}, {{end}}<a href="/recipes/{{.ID}}">{{.Name}}</a>{{else}}{{if $.Setup}}{{t "Nothing yet"}}{{else}}<a href="/recipes/new?{{if .Source}}from{{else}}to{{end}}={{.Name}}">{{t "Nothing yet: make a recipe"}}</a>{{end}}{{end}}</dd></dl>
 <div class="row"><form method="post" action="/connections/{{.ID}}/check"><button class="button" data-busy="{{t "Testing…"}}">{{t "Test it"}}<span class="sr-only"> {{.Name}}</span></button></form>
 <a class="button" href="/connections/{{.ID}}">{{t "Edit"}}<span class="sr-only"> {{.Name}}</span></a></div></li>{{end}}</ul>

@@ -221,6 +221,28 @@ var spanish = map[string]string{
 	"It takes the HTML of Telegram, such as <b> and <i>.": "Admite el HTML de Telegram, como <b> e <i>.",
 	"Only text, without formatting.":                      "Solo texto, sin formato.",
 
+	// Threads and what expires.
+	"An account, with a token of a Meta app of yours": "Una cuenta, con un token de una app tuya de Meta",
+	"In its App roles, add your account as a Threads Tester. Accept the invitation in Threads, in Account settings, Website permissions.": "En los roles de la app, añade tu cuenta como Threads Tester. Acepta la invitación en Threads, en los ajustes de la cuenta, Permisos del sitio web.",
+	"In the settings of the use case, generate a token for your account. Your profile has to be public.":                                  "En los ajustes del caso de uso, genera un token para tu cuenta. Tu perfil tiene que ser público.",
+	"It renews by itself before.": "Se renueva sola antes.",
+	"Make a Meta app with the use case Access the Threads API and add the permission threads_content_publish.": "Crea una app de Meta con el caso de uso Access the Threads API y añade el permiso threads_content_publish.",
+	"Make another one.": "Crea otra.",
+	"Only if the token lasts an hour. It is used once, to get one of 60 days, and it is not saved.": "Solo si el token dura una hora. Se usa una vez, para conseguir uno de 60 días, y no se guarda.",
+	"Secret of the Threads app": "Clave secreta de la app de Threads",
+	"The credential of %s cannot be renewed and stops working on %s: %s. Make another one and save it in the panel": "La credencial de %s no se puede renovar y deja de funcionar el %s: %s. Crea otra y guárdala en el panel",
+	"The credential of %s is renewed": "La credencial de %s está renovada",
+	"The credential of %s stopped working on %s. Make another one and save it in the panel": "La credencial de %s dejó de funcionar el %s. Crea otra y guárdala en el panel",
+	"Threads could not prepare the post: %s":                                                "Threads no ha podido preparar el post: %s",
+	"Threads is taking too long to prepare the post":                                        "Threads tarda demasiado en preparar el post",
+	"Threads says that the token is not valid any more":                                     "Threads dice que el token ya no es válido",
+	"Works until": "Funciona hasta",
+	"that does not look like an access token of Threads":                                                                 "eso no parece un token de acceso de Threads",
+	"that does not look like the secret of a Threads app":                                                                "eso no parece la clave secreta de una app de Threads",
+	"that token only lasts an hour. Write the secret of the Threads app too and CrossBits changes it for one of 60 days": "ese token solo dura una hora. Escribe también la clave secreta de la app de Threads y CrossBits lo cambia por uno de 60 días",
+	"the account must look like @name":                                                                                   "la cuenta tiene que ser como @nombre",
+	"the token is of @%s, not of @%s":                                                                                    "el token es de @%s, no de @%s",
+
 	// Feeds and webhooks.
 	"%s answers. The first real test is the first delivery": "%s responde. La prueba de verdad es la primera entrega",
 	"%s is saved":      "%s está guardada",

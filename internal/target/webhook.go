@@ -21,7 +21,7 @@ type Webhook struct {
 }
 
 func NewWebhook(client *safehttp.Client, address string) *Webhook {
-	return &Webhook{api: api{client, "Webhook", func([]byte) string { return "" }}, url: address}
+	return &Webhook{api: api{http: client, name: "Webhook", describe: func([]byte) string { return "" }}, url: address}
 }
 
 func (w *Webhook) Limits() Limits { return Limits{MaxChars: 10000, PerDay: 100} }

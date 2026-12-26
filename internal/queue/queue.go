@@ -25,6 +25,10 @@ const (
 	MaxPerHour  = 3                // more items than this in an hour pause the recipe
 	sendTimeout = 25 * time.Second // less than the grace of docker stop
 
+	renewEvery  = 6 * time.Hour       // how often the dates of the credentials are looked at
+	renewBefore = 53 * 24 * time.Hour // of the 60 days of a credential, so there are weeks to fix what fails
+	warnBefore  = 7 * 24 * time.Hour
+
 	metaHeartbeat = "heartbeat"
 	metaAlerts    = "alert_connection"
 	metaPaused    = "paused"
@@ -44,6 +48,8 @@ type Engine struct {
 	Tick   time.Duration // how often the queue is looked at
 
 	polls     map[int64]*poll
+	renewals  map[int64]renewal
+	nextRenew time.Time
 	foreign   map[string]bool // items already reported for linking to another site
 	nextAlert time.Time
 	lastBeat  time.Time
@@ -96,7 +102,7 @@ func (e *Engine) Step(ctx context.Context) {
 	for _, f := range []struct {
 		name string
 		run  func(context.Context) error
-	}{{"read the sources", e.pollAll}, {"publish", e.publishDue}, {"send alerts", e.alert}, {"save the heartbeat", e.beat}} {
+	}{{"read the sources", e.pollAll}, {"renew the credentials", e.renewAll}, {"publish", e.publishDue}, {"send alerts", e.alert}, {"save the heartbeat", e.beat}} {
 		if ctx.Err() != nil {
 			return
 		}
@@ -265,6 +271,98 @@ func (e *Engine) pause(ctx context.Context, id int64, name string, reason text.M
 	paused, err := e.Store.Pause(ctx, id, reason)
 	if err == nil && paused {
 		e.notice(ctx, "The recipe %s is paused: %s. Look at what waits before you resume it", name, reason)
+	}
+	return err
+}
+
+// ---------- credentials that expire ----------
+
+// renewal is what was already said about a credential. It lives in memory, as the polls do.
+type renewal struct {
+	version  time.Time // when the connection last changed
+	reported bool
+	expired  bool
+}
+
+func (e *Engine) renewAll(ctx context.Context) error {
+	now := e.Now()
+	if now.Before(e.nextRenew) {
+		return nil
+	}
+	connections, err := e.Store.Connections(ctx)
+	if err != nil {
+		return err
+	}
+	if e.renewals == nil {
+		e.renewals = map[int64]renewal{}
+	}
+	for _, c := range connections {
+		if c.ExpiresAt.IsZero() || c.ExpiresAt.Sub(now) > renewBefore {
+			continue
+		}
+		r := e.renewals[c.ID]
+		if !r.version.Equal(c.UpdatedAt) {
+			r = renewal{version: c.UpdatedAt}
+		}
+		e.renew(ctx, c, &r)
+		if ctx.Err() != nil {
+			return nil
+		}
+		e.renewals[c.ID] = r
+	}
+	e.nextRenew = now.Add(renewEvery)
+	return nil
+}
+
+func (e *Engine) renew(ctx context.Context, c store.Connection, r *renewal) {
+	day := c.ExpiresAt.Format("2006-01-02")
+	if !e.Now().Before(c.ExpiresAt) {
+		if !r.expired {
+			r.expired = true
+			e.notice(ctx, "The credential of %s stopped working on %s. Make another one and save it in the panel", c.Name, day)
+		}
+		return
+	}
+	err := e.renewOne(ctx, c)
+	if err == nil {
+		if r.reported {
+			e.notice(ctx, "The credential of %s is renewed", c.Name)
+		}
+		return
+	}
+	if ctx.Err() != nil {
+		return
+	}
+	e.Log.Warn("could not renew a credential", "connection", c.Name, "expires", c.ExpiresAt, "error", err)
+	var te *target.Error
+	refused := errors.As(err, &te) && te.Outcome == target.Rejected
+	if !r.reported && (refused || c.ExpiresAt.Sub(e.Now()) < warnBefore) {
+		r.reported = true
+		e.notice(ctx, "The credential of %s cannot be renewed and stops working on %s: %s. Make another one and save it in the panel", c.Name, day, err)
+	}
+}
+
+func (e *Engine) renewOne(ctx context.Context, c store.Connection) error {
+	tgt, err := e.Target(c)
+	if err != nil {
+		return err
+	}
+	x, ok := tgt.(target.Expiring)
+	if !ok {
+		return nil
+	}
+	cred, err := c.Secret(e.Vault)
+	if err != nil {
+		return err
+	}
+	cred, c.ExpiresAt, err = x.Renew(ctx, cred)
+	if err != nil {
+		return err
+	}
+	// The old one may not work any more, so stopping the service does not interrupt this.
+	saved, err := e.Store.RenewSecret(context.WithoutCancel(ctx), e.Vault, c, cred)
+	if err == nil && saved {
+		e.Log.Info("credential renewed", "connection", c.Name, "expires", c.ExpiresAt)
 	}
 	return err
 }

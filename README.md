@@ -1,8 +1,8 @@
 <p align="center"><img src="docs/banner.png" alt="CrossBits" width="720"></p>
 
-CrossBits watches a Ghost blog, an RSS or Atom feed, or whatever another program sends it, and posts what is new to Telegram, Bluesky, Mastodon, Discord or a webhook. LinkedIn comes later. One Go binary, one SQLite file, one small Docker image that you host yourself.
+CrossBits watches a Ghost blog, an RSS or Atom feed, or whatever another program sends it, and posts what is new to Telegram, Bluesky, Mastodon, Threads, Discord or a webhook. LinkedIn comes later. One Go binary, one SQLite file, one small Docker image that you host yourself.
 
-> **Status:** three sources and five targets, with a panel. Ghost, Telegram and Discord have been used with real accounts, and RSS has read real feeds. Bluesky, Mastodon and the webhooks have only been tested against fake servers. LinkedIn is next in [the plan](PLAN.md) (in Spanish). There is no published image yet.
+> **Status:** three sources and six targets, with a panel. Ghost, Telegram and Discord have been used with real accounts, and RSS has read real feeds. Bluesky, Mastodon, Threads and the webhooks have only been tested against fake servers. LinkedIn is next in [the plan](PLAN.md) (in Spanish). There is no published image yet.
 
 ## What it does
 
@@ -29,6 +29,7 @@ You need Docker, a source and a target.
 | Telegram | A bot made with [@BotFather](https://t.me/BotFather), administrator of the channel with only the permission to post messages | 4096 |
 | Bluesky | An app password (Settings, Privacy and security, App passwords), without access to direct messages. Only accounts hosted by Bluesky | 300 |
 | Mastodon | An access token of an application of yours (Preferences, Development) with only `profile` and `write:statuses` | 500 |
+| [Threads](#threads) | A token of a Meta app of yours. The profile has to be public | 500 |
 | Discord | The URL of a webhook of the channel (Integrations, Webhooks) | 2000 |
 | [Webhook](#outgoing-webhooks) | Nothing. CrossBits makes a secret to sign with | 10000 |
 
@@ -78,6 +79,7 @@ docker exec -it crossbits crossbits connection add ghost blog --url https://exam
 docker exec -it crossbits crossbits connection add telegram channel --chat @channel
 # docker exec -it crossbits crossbits connection add bluesky sky --handle @name.bsky.social
 # docker exec -it crossbits crossbits connection add mastodon masto --url https://mastodon.social
+# docker exec -it crossbits crossbits connection add threads threads --handle @name
 # docker exec -it crossbits crossbits connection add discord community --channel '#news'
 # docker exec crossbits crossbits connection add rss podcast --url https://example.com/feed.xml
 # docker exec crossbits crossbits connection add webhook-in shop --url https://shop.example.com
@@ -126,7 +128,19 @@ If a text is too long, the excerpt is cut first and then the title. The link is 
 
 ### A doubtful delivery
 
-It means that CrossBits sent the request and never learned the result: the connection dropped, the network answered with a server error, or the process was killed at that moment. Look at the channel, then run `mark-sent <id>` if the post is there or `retry <id> --not-published` if it is not. On Bluesky, `retry` looks for the post first, so it never goes out twice. Mastodon does the same during the first hour. `docker stop` and `docker restart` do not cause it, because the service finishes the request first.
+It means that CrossBits sent the request and never learned the result: the connection dropped, the network answered with a server error, or the process was killed at that moment. Look at the channel, then run `mark-sent <id>` if the post is there or `retry <id> --not-published` if it is not. On Bluesky, `retry` looks for the post first, so it never goes out twice. Mastodon does the same during the first hour. On Threads, CrossBits asks whether the post went out before calling it doubtful, but `retry` publishes it again. `docker stop` and `docker restart` do not cause it, because the service finishes the request first.
+
+## Threads
+
+You need an app of your own, which can stay unpublished and without Meta's review:
+
+1. Make a [Meta app](https://developers.facebook.com/apps/) with the use case *Access the Threads API* and add the permission `threads_content_publish`.
+2. In *App roles*, add your account as a *Threads Tester*. Accept the invitation in Threads, in *Account settings, Website permissions*.
+3. In the settings of the use case, generate a token for your account and save it in CrossBits.
+
+Some of those tokens last 60 days and others an hour. CrossBits asks Meta before it saves one. If it lasts an hour, write the secret of the Threads app too (in the command, after the token and a space): CrossBits uses it once to get a token of 60 days and does not save it.
+
+CrossBits renews the token every week. If it cannot, it sends a notice, and there are weeks left to save another one.
 
 ## Webhooks
 

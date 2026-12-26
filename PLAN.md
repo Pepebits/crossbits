@@ -2,7 +2,7 @@
 
 Servicio propio que detecta cuando se publica algo (un post de Ghost, una entrada RSS, un webhook) y lo publica en Telegram, LinkedIn y otras redes. Un binario en Go, una base SQLite y una imagen de Docker.
 
-Estado: **fase 1 construida y probada en @gymder**, panel de la fase 2 construido, Bluesky, Mastodon y Discord adelantados de la fase 4, y las fuentes RSS y webhook y el destino webhook adelantados de la fase 3. Falta ver salir solo un post nuevo, probar Bluesky y Mastodon con cuentas reales, y LinkedIn. Plan escrito el 25 de diciembre de 2026.
+Estado: **fase 1 construida y probada en @gymder**, panel de la fase 2 construido, Bluesky, Mastodon y Discord adelantados de la fase 4, y las fuentes RSS y webhook y el destino webhook adelantados de la fase 3. Threads, de la fase 5, construido. Falta ver salir solo un post nuevo, probar Bluesky, Mastodon y Threads con cuentas reales, y LinkedIn. Plan escrito el 25 de diciembre de 2026.
 
 ## 1. Resumen
 
@@ -230,7 +230,8 @@ Red propia de Docker, sin compartirla con otros contenedores. Los webhooks entra
 | Mastodon | Token con `profile` y `write:statuses` | 500 caracteres | Gratis | Hecho, sin probar con cuenta real |
 | Discord | URL de un webhook | 2.000 caracteres | Gratis | Hecho y probado (26-12-2026) |
 | LinkedIn, perfil | OAuth 2.0, reconectar cada 60 días | 150 peticiones al día | Gratis | Solo si rechazan la página |
-| Threads, Facebook, Instagram | App de Meta | Por verificar | Por verificar | 5 |
+| Threads | Token de una app propia de Meta, sin revisión. Dura 60 días y se renueva solo | 500 caracteres, un emoji cuenta como sus bytes | Gratis | Hecho, sin probar con cuenta real |
+| Facebook, Instagram | App de Meta | Por verificar | Por verificar | 5 |
 
 ## 9. Fases
 
@@ -263,7 +264,8 @@ Cada fase termina con algo que se puede usar.
 - *Hecho cuando:* alguien que no soy yo lo instala siguiendo el README.
 
 **Fase 5. Según haga falta**
-- Redes de Meta.
+- Hecho (26-12-2026): Threads, con renovación automática del token y aviso si falla. LinkedIn puede usar la misma fecha de caducidad y el mismo aviso.
+- Facebook e Instagram.
 
 ### Pruebas
 
@@ -292,7 +294,7 @@ Tomadas por Daniel el 25-12-2026.
 
 ## 12. Para seguir en una conversación nueva
 
-> Lee `PLAN.md` entero y el `README.md`. La fase 1, el panel, Bluesky, Mastodon, Discord, RSS y los webhooks están construidos. Faltan LinkedIn de la fase 2 y la aprobación desde Telegram de la fase 3. No publiques en ningún canal real sin preguntarme.
+> Lee `PLAN.md` entero y el `README.md`. La fase 1, el panel, Bluesky, Mastodon, Threads, Discord, RSS y los webhooks están construidos. Faltan LinkedIn de la fase 2 y la aprobación desde Telegram de la fase 3. No publiques en ningún canal real sin preguntarme.
 
 ## Archivos
 

@@ -102,6 +102,8 @@ CREATE TABLE sessions (
 ALTER TABLE recipe_targets ADD COLUMN since INTEGER NOT NULL DEFAULT 0;
 `, `
 ALTER TABLE items ADD COLUMN data TEXT NOT NULL DEFAULT '';
+`, `
+ALTER TABLE connections ADD COLUMN expires_at INTEGER NOT NULL DEFAULT 0;
 `}
 
 type Store struct {
@@ -214,7 +216,15 @@ type Connection struct {
 	Kind      string
 	Address   string
 	UpdatedAt time.Time
+	ExpiresAt time.Time // when the credential stops working. Zero is never
 	sealed    []byte
+}
+
+func (c Connection) expiry() int64 {
+	if c.ExpiresAt.IsZero() {
+		return 0
+	}
+	return ms(c.ExpiresAt)
 }
 
 func (c Connection) context() string { return fmt.Sprintf("connection/%d/%s", c.ID, c.Kind) }
@@ -226,8 +236,8 @@ func (c Connection) Secret(v *vault.Vault) (vault.Secret, error) {
 func (s *Store) AddConnection(ctx context.Context, v *vault.Vault, c Connection, secret vault.Secret) error {
 	return s.tx(ctx, func(tx *sql.Tx) error {
 		// The credential is bound to the row's id, so the row comes first.
-		res, err := tx.ExecContext(ctx, `INSERT INTO connections (name, kind, address, secret, updated_at)
-			VALUES (?, ?, ?, x'', ?) ON CONFLICT (name) DO NOTHING`, c.Name, c.Kind, c.Address, ms(time.Now()))
+		res, err := tx.ExecContext(ctx, `INSERT INTO connections (name, kind, address, secret, updated_at, expires_at)
+			VALUES (?, ?, ?, x'', ?, ?) ON CONFLICT (name) DO NOTHING`, c.Name, c.Kind, c.Address, ms(time.Now()), c.expiry())
 		if err != nil {
 			return err
 		}
@@ -256,18 +266,30 @@ func (s *Store) RenameConnection(ctx context.Context, id int64, name string) err
 	})
 }
 
+// SetSecret saves another credential and when it expires, which is c.ExpiresAt.
 func (s *Store) SetSecret(ctx context.Context, v *vault.Vault, c Connection, secret vault.Secret) error {
-	_, err := s.db.ExecContext(ctx, "UPDATE connections SET secret = ?, updated_at = ? WHERE id = ?",
-		v.Seal(c.context(), secret), ms(time.Now()), c.ID)
+	_, err := s.db.ExecContext(ctx, "UPDATE connections SET secret = ?, updated_at = ?, expires_at = ? WHERE id = ?",
+		v.Seal(c.context(), secret), ms(time.Now()), c.expiry(), c.ID)
 	return err
 }
 
-const connectionColumns = "id, name, kind, address, updated_at, secret"
+// RenewSecret is SetSecret when nobody has changed the credential, or the master key, since c was read.
+func (s *Store) RenewSecret(ctx context.Context, v *vault.Vault, c Connection, secret vault.Secret) (bool, error) {
+	res, err := s.db.ExecContext(ctx, "UPDATE connections SET secret = ?, updated_at = ?, expires_at = ? WHERE id = ? AND secret = ?",
+		v.Seal(c.context(), secret), ms(time.Now()), c.expiry(), c.ID, c.sealed)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
+}
+
+const connectionColumns = "id, name, kind, address, updated_at, expires_at, secret"
 
 func scanConnection(row interface{ Scan(...any) error }) (c Connection, err error) {
-	var updated int64
-	err = row.Scan(&c.ID, &c.Name, &c.Kind, &c.Address, &updated, &c.sealed)
-	c.UpdatedAt = at(updated)
+	var updated, expires int64
+	err = row.Scan(&c.ID, &c.Name, &c.Kind, &c.Address, &updated, &expires, &c.sealed)
+	c.UpdatedAt, c.ExpiresAt = at(updated), at(expires)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = ErrNotFound
 	}

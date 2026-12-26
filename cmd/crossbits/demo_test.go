@@ -25,7 +25,7 @@ func TestDemo(t *testing.T) {
 		w.run("", "connection", "remove", "blog")
 		w.run("", "connection", "remove", "channel")
 		w.serve()
-		t.Logf("blog: %s, with the key %s. Any chat works with the token %s", w.srv.URL, ghostKey, token)
+		t.Logf("blog: %s, with the key %s. Any chat works with the token %s. On Threads, @tecnonucleous with %s, or %s and %s", w.srv.URL, ghostKey, token, longToken, shortToken, appSecret)
 		w.links(address)
 	}
 	post := func(title, excerpt string) {
@@ -38,6 +38,7 @@ func TestDemo(t *testing.T) {
 	w.run("abcd-efgh-2345-6789", "connection", "add", "bluesky", "sky", "--handle", "@tecnonucleous.com")
 	w.run("mastodon-token-for-the-demo", "connection", "add", "mastodon", "masto", "--url", w.srv.URL)
 	w.run(webhook, "connection", "add", "discord", "community", "--channel", "#noticias")
+	w.run(longToken, "connection", "add", "threads", "hilos", "--handle", "@tecnonucleous")
 	w.run("", "connection", "add", "rss", "podcast", "--url", w.srv.URL+"/feed.xml")
 	w.run("", "connection", "add", "webhook-in", "tienda", "--url", "https://tienda.example")
 	w.run("", "connection", "add", "webhook-out", "n8n", "--url", w.srv.URL+"/receiver")

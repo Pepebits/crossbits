@@ -16,6 +16,7 @@ const (
 	Bluesky    = "bluesky"
 	Mastodon   = "mastodon"
 	Discord    = "discord"
+	Threads    = "threads"
 	WebhookOut = "webhook-out"
 )
 
@@ -52,6 +53,8 @@ var Kinds = []Kind{
 		Flag: "url", Example: "https://mastodon.social", Secret: "Access token", address: target.MastodonAddress},
 	{ID: Discord, Name: "Discord", Hint: text.New("A channel of a server, with a webhook"),
 		Flag: "channel", Example: "#news", Secret: "Webhook URL", address: target.DiscordAddress},
+	{ID: Threads, Name: "Threads", Hint: text.New("An account, with a token of a Meta app of yours"),
+		Flag: "handle", Example: "@name", Page: "https://developers.facebook.com/apps/", Secret: "Access token (if it lasts an hour, add a space and the secret of the Threads app)", address: target.ThreadsAddress},
 	{ID: WebhookOut, Name: "Webhook", Hint: text.New("n8n, Zapier or any program that takes a POST"),
 		Flag: "url", Example: "https://example.com/hook", Generated: true, address: source.FeedURL},
 }
@@ -100,6 +103,8 @@ func (s *Service) Target(c store.Connection) (target.Target, error) {
 		return target.NewMastodon(s.HTTP, c.Address), nil
 	case Discord:
 		return target.NewDiscord(s.HTTP, s.DiscordAPI), nil
+	case Threads:
+		return target.NewThreads(s.HTTP, s.ThreadsAPI, c.Address), nil
 	case WebhookOut:
 		return target.NewWebhook(s.HTTP, c.Address), nil
 	}

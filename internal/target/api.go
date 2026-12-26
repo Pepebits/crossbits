@@ -20,6 +20,8 @@ type api struct {
 	name string
 	// describe takes the network's own explanation out of an error.
 	describe func(body []byte) string
+	// again, for a network that answers 400 to everything, finds the failures that pass with time.
+	again func(body []byte) (limited, transient bool)
 }
 
 // do sends a request and decodes its answer into out, unless it is nil. publishes marks the only request that may leave a post behind:
@@ -60,6 +62,12 @@ func (a api) do(ctx context.Context, r safehttp.Request, publishes bool, out any
 		e.Outcome, e.After = Retry, retryAfter(res.Header, time.Now())
 	case res.Status == http.StatusRequestTimeout || res.Status >= 500:
 		e.Outcome = lost
+	case a.again != nil:
+		if limited, transient := a.again(res.Body); limited {
+			e.Outcome = Retry
+		} else if transient {
+			e.Outcome = lost
+		}
 	}
 	return e
 }
