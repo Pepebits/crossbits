@@ -2,7 +2,7 @@
 
 Servicio propio que detecta cuando se publica algo (un post de Ghost, una entrada RSS, un webhook) y lo publica en Telegram, LinkedIn y otras redes. Un binario en Go, una base SQLite y una imagen de Docker.
 
-Estado: **fase 1 construida y probada en @gymder**, panel de la fase 2 construido, Bluesky, Mastodon y Discord adelantados de la fase 4, y las fuentes RSS y webhook y el destino webhook adelantados de la fase 3. Threads, de la fase 5, construido. Falta ver salir solo un post nuevo, probar Bluesky, Mastodon y Threads con cuentas reales, y LinkedIn. Plan escrito el 25 de diciembre de 2026.
+Estado: **fase 1 construida y probada en @gymder**, panel de la fase 2 construido, Bluesky, Mastodon y Discord adelantados de la fase 4, y las fuentes RSS y webhook y el destino webhook adelantados de la fase 3. Threads y Facebook, de la fase 5, construidos, y también Slack y Teams. Falta ver salir solo un post nuevo, probar Bluesky, Mastodon, Threads, Facebook, Slack y Teams con cuentas reales, y LinkedIn. Plan escrito el 25 de diciembre de 2026.
 
 ## 1. Resumen
 
@@ -231,7 +231,10 @@ Red propia de Docker, sin compartirla con otros contenedores. Los webhooks entra
 | Discord | URL de un webhook | 2.000 caracteres | Gratis | Hecho y probado (26-12-2026) |
 | LinkedIn, perfil | OAuth 2.0, reconectar cada 60 días | 150 peticiones al día | Gratis | Solo si rechazan la página |
 | Threads | Token de una app propia de Meta, sin revisión. Dura 60 días y se renueva solo | 500 caracteres, un emoji cuenta como sus bytes | Gratis | Hecho, sin probar con cuenta real |
-| Facebook, Instagram | App de Meta | Por verificar | Por verificar | 5 |
+| Facebook, página | Token de una app propia de Meta, publicada. El de la página no tiene fecha de caducidad | 5.000 caracteres, puestos por CrossBits | Gratis | Hecho, sin probar con cuenta real |
+| Slack | URL de un webhook | 4.000 caracteres | Gratis | Hecho, sin probar con un canal real |
+| Teams | URL de un webhook de Workflows | 28 KB, CrossBits pone 5.000 caracteres | Gratis | Hecho, sin probar con un canal real |
+| Instagram | App de Meta. Solo admite JPEG | 100 posts al día | Gratis | 5 |
 
 ## 9. Fases
 
@@ -265,7 +268,10 @@ Cada fase termina con algo que se puede usar.
 
 **Fase 5. Según haga falta**
 - Hecho (26-12-2026): Threads, con renovación automática del token y aviso si falla. LinkedIn puede usar la misma fecha de caducidad y el mismo aviso.
-- Facebook e Instagram.
+- Hecho (26-12-2026): Facebook, Slack y Teams.
+- **Por comprobar en Facebook:** que los posts de una app propia, publicada y sin revisión, los ve todo el mundo. La documentación de Meta no lo deja claro.
+- **Mantenimiento:** Facebook usa la versión v27.0 de la API. Meta retira cada versión a los dos años, más o menos.
+- Instagram.
 
 ### Pruebas
 
@@ -294,7 +300,7 @@ Tomadas por Daniel el 25-12-2026.
 
 ## 12. Para seguir en una conversación nueva
 
-> Lee `PLAN.md` entero y el `README.md`. La fase 1, el panel, Bluesky, Mastodon, Threads, Discord, RSS y los webhooks están construidos. Faltan LinkedIn de la fase 2 y la aprobación desde Telegram de la fase 3. No publiques en ningún canal real sin preguntarme.
+> Lee `PLAN.md` entero y el `README.md`. La fase 1, el panel, Bluesky, Mastodon, Threads, Facebook, Discord, Slack, Teams, RSS y los webhooks están construidos. Faltan LinkedIn de la fase 2 y la aprobación desde Telegram de la fase 3. No publiques en ningún canal real sin preguntarme.
 
 ## Archivos
 

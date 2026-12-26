@@ -347,9 +347,9 @@ func (e *Engine) renewOne(ctx context.Context, c store.Connection) error {
 	if err != nil {
 		return err
 	}
-	x, ok := tgt.(target.Expiring)
+	x, ok := tgt.(target.Renewer)
 	if !ok {
-		return nil
+		return text.Errorf("only a person can do it")
 	}
 	cred, err := c.Secret(e.Vault)
 	if err != nil {

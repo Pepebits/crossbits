@@ -53,13 +53,18 @@ func (d *Discord) Limits() Limits { return Limits{MaxChars: 2000, PerDay: 20} }
 func (d *Discord) DefaultTemplate() recipe.Template { return "**{title}**\n{url}" }
 
 func (d *Discord) Render(item source.Item, tpl recipe.Template) (Post, error) {
-	out, err := tpl.Render(item, d.Limits().MaxChars, func(s string) string {
-		if s == item.URL {
+	out, err := tpl.Render(item, d.Limits().MaxChars, escapeMarkdown(item.URL))
+	return Post{Text: out, Item: item}, err
+}
+
+// escapeMarkdown protects a value from being taken for markup, except the link.
+func escapeMarkdown(link string) func(string) string {
+	return func(s string) string {
+		if s == link {
 			return s
 		}
 		return discordMarks.ReplaceAllString(s, `\$0`)
-	})
-	return Post{Text: out, Item: item}, err
+	}
 }
 
 var (
@@ -68,11 +73,13 @@ var (
 	discordItalic  = regexp.MustCompile(`\*([^*]+)\*`)
 )
 
-// Preview shows bold and italic text. The rest of the markup of Discord stays as it is written.
-func (d *Discord) Preview(post Post) string {
+func (d *Discord) Preview(post Post) string { return previewMarkdown(post.Text) }
+
+// previewMarkdown shows bold and italic text. The rest of the markup stays as it is written.
+func previewMarkdown(s string) string {
 	// What was escaped waits as a private character, so it is not taken for markup.
 	const base = '\uE000'
-	s := discordEscaped.ReplaceAllStringFunc(post.Text, func(m string) string { return string(base + rune(m[1])) })
+	s = discordEscaped.ReplaceAllStringFunc(s, func(m string) string { return string(base + rune(m[1])) })
 	s = plainURL.ReplaceAllString(html.EscapeString(s), `<span class="link">$0</span>`)
 	s = discordItalic.ReplaceAllString(discordBold.ReplaceAllString(s, "<b>$1</b>"), "<i>$1</i>")
 	var out strings.Builder

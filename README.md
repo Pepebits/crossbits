@@ -1,8 +1,8 @@
 <p align="center"><img src="docs/banner.png" alt="CrossBits" width="720"></p>
 
-CrossBits watches a Ghost blog, an RSS or Atom feed, or whatever another program sends it, and posts what is new to Telegram, Bluesky, Mastodon, Threads, Discord or a webhook. LinkedIn comes later. One Go binary, one SQLite file, one small Docker image that you host yourself.
+CrossBits watches a Ghost blog, an RSS or Atom feed, or whatever another program sends it, and posts what is new to Telegram, Bluesky, Mastodon, Threads, Facebook, Discord, Slack, Teams or a webhook. LinkedIn comes later. One Go binary, one SQLite file, one small Docker image that you host yourself.
 
-> **Status:** three sources and six targets, with a panel. Ghost, Telegram and Discord have been used with real accounts, and RSS has read real feeds. Bluesky, Mastodon, Threads and the webhooks have only been tested against fake servers. LinkedIn is next in [the plan](PLAN.md) (in Spanish). There is no published image yet.
+> **Status:** three sources and nine targets, with a panel. Ghost, Telegram and Discord have been used with real accounts, and RSS has read real feeds. Bluesky, Mastodon, Threads, Facebook, Slack, Teams and the webhooks have only been tested against fake servers. LinkedIn is next in [the plan](PLAN.md) (in Spanish). There is no published image yet.
 
 ## What it does
 
@@ -31,6 +31,9 @@ You need Docker, a source and a target.
 | Mastodon | An access token of an application of yours (Preferences, Development) with only `profile` and `write:statuses` | 500 |
 | [Threads](#threads) | A token of a Meta app of yours. The profile has to be public | 500 |
 | Discord | The URL of a webhook of the channel (Integrations, Webhooks) | 2000 |
+| [Facebook](#facebook) | A token of a Meta app of yours, for one page | 5000 |
+| Slack | The URL of an incoming webhook of a [Slack app](https://api.slack.com/apps) of yours | 4000 |
+| [Teams](#teams) | The URL of a webhook of Workflows | 5000 |
 | [Webhook](#outgoing-webhooks) | Nothing. CrossBits makes a secret to sign with | 10000 |
 
 Create the master key and keep a copy in your password manager. Without it the stored credentials cannot be read.
@@ -81,6 +84,9 @@ docker exec -it crossbits crossbits connection add telegram channel --chat @chan
 # docker exec -it crossbits crossbits connection add mastodon masto --url https://mastodon.social
 # docker exec -it crossbits crossbits connection add threads threads --handle @name
 # docker exec -it crossbits crossbits connection add discord community --channel '#news'
+# docker exec -it crossbits crossbits connection add facebook page --page https://www.facebook.com/name
+# docker exec -it crossbits crossbits connection add slack work --channel '#news'
+# docker exec -it crossbits crossbits connection add teams office --channel General
 # docker exec crossbits crossbits connection add rss podcast --url https://example.com/feed.xml
 # docker exec crossbits crossbits connection add webhook-in shop --url https://shop.example.com
 # docker exec crossbits crossbits connection add webhook-out n8n --url https://n8n.example.com/webhook/news
@@ -116,7 +122,7 @@ Run them with `docker exec crossbits crossbits <command>`. `crossbits help` list
 
 ### Templates
 
-The text uses `{title}`, `{url}`, `{excerpt}`, `{tags}` and `{author}`. Telegram takes its [HTML](https://core.telegram.org/bots/api#html-style), Discord `**bold**` and `*italic*`, and the others only text. `\n` is a new line. This is the default one for Telegram:
+The text uses `{title}`, `{url}`, `{excerpt}`, `{tags}` and `{author}`. Telegram takes its [HTML](https://core.telegram.org/bots/api#html-style), Discord and Teams `**bold**` and `*italic*`, Slack `*bold*` and `_italic_`, and the others only text. `\n` is a new line. This is the default one for Telegram:
 
 ```
 <b>{title}</b>\n\n{url}
@@ -141,6 +147,22 @@ You need an app of your own, which can stay unpublished and without Meta's revie
 Some of those tokens last 60 days and others an hour. CrossBits asks Meta before it saves one. If it lasts an hour, write the secret of the Threads app too (in the command, after the token and a space): CrossBits uses it once to get a token of 60 days and does not save it.
 
 CrossBits renews the token every week. If it cannot, it sends a notice, and there are weeks left to save another one.
+
+## Facebook
+
+It posts on a page, not on a profile:
+
+1. Make a [Meta app](https://developers.facebook.com/apps/) with the use case for managing a page, and publish it. While it is in development, only you see what it posts.
+2. In the [Graph API Explorer](https://developers.facebook.com/tools/explorer/), choose your app and make a token with `pages_manage_posts`, `pages_read_engagement` and `pages_show_list`. Choose your page when it asks.
+3. Save it in CrossBits with the secret of the app (in the command, after the token and a space). Those tokens last some hours, and CrossBits uses the secret once to get one that lasts.
+
+CrossBits only keeps the token of that page, which has no expiry date. Meta can still cancel it, for example when you change your password.
+
+## Teams
+
+In Teams, open *Workflows* and choose the template *Send webhook alerts to a channel*, or the one to a chat. The ones for specific people do not work, because they ask for a Microsoft login.
+
+Teams answers when the workflow takes the message, before it is in the channel. So a delivery can be *sent* and not be there: look at the first one, and at the runs of the workflow if it is missing. The workflow belongs to a person: add another owner so it does not stop if that person leaves.
 
 ## Webhooks
 

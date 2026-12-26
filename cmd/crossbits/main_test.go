@@ -28,6 +28,12 @@ const (
 	shortToken = "THAAshortsecretsecretsecretsecretsecret"
 	longToken  = "THAAlongsecretsecretsecretsecretsecretZD"
 	appSecret  = "0123456789abcdefsecret0123456789"
+
+	pageToken  = "EAAGpagesecretsecretsecretsecretsecret"
+	userToken  = "EAAGusershortsecretsecretsecretsecret"
+	metaSecret = "0123456789abcdef0123456789abcdef"
+	slackHook  = "https://hooks.slack.com/services/T00000000/B00000000/" + "secretsecretsecretsecret" // in two parts: it is invented, and GitHub takes it for a real one
+	teamsHook  = "https://env.12.environment.api.powerplatform.com/powerautomate/automations/direct/workflows/abc/triggers/manual/paths/invoke?api-version=1&sig=secretsecret"
 )
 
 // The test binary also acts as crossbits, so the tests can kill a real process. The program that users get
@@ -35,7 +41,7 @@ const (
 func TestMain(m *testing.M) {
 	if telegram := os.Getenv("CROSSBITS_TEST_TELEGRAM"); telegram != "" {
 		a := &app{out: os.Stdout, errOut: os.Stderr, in: os.Stdin, dir: os.Getenv("CROSSBITS_DATA"),
-			keyFile: os.Getenv("CROSSBITS_KEY_FILE"), telegram: telegram, bluesky: telegram, discord: telegram, threads: telegram, allowLocal: true, tick: 20 * time.Millisecond,
+			keyFile: os.Getenv("CROSSBITS_KEY_FILE"), telegram: telegram, bluesky: telegram, discord: telegram, threads: telegram, facebook: telegram, slack: telegram, teams: telegram, allowLocal: true, tick: 20 * time.Millisecond,
 			panel: env("CROSSBITS_PANEL", "off"), panelURL: "http://127.0.0.1:8790",
 			hooks: env("CROSSBITS_HOOKS", "off"), hooksURL: "http://hooks.test"}
 		ctx, stop := signalContext()
@@ -178,6 +184,44 @@ func newWorldNow(t *testing.T) *world {
 		w.mu.Unlock()
 		keep("threads", text)
 		fmt.Fprint(rw, `{"id":"19"}`)
+	})
+	mux.HandleFunc("GET /v27.0/{what...}", func(rw http.ResponseWriter, r *http.Request) {
+		switch r.PathValue("what") {
+		case "me":
+			fmt.Fprint(rw, `{"id":"55","name":"Tecnonucleous","username":"tecnonucleous"}`)
+		case "debug_token":
+			kind, until := "PAGE", int64(0)
+			if r.URL.Query().Get("input_token") == userToken {
+				kind, until = "USER", time.Now().Add(time.Hour).Unix()
+			}
+			fmt.Fprintf(rw, `{"data":{"app_id":"77","type":"%s","is_valid":true,"expires_at":%d,"scopes":["pages_manage_posts"]}}`, kind, until)
+		case "oauth/access_token":
+			fmt.Fprint(rw, `{"access_token":"EAAGuserlongsecretsecretsecretsecretse"}`)
+		case "me/accounts":
+			fmt.Fprintf(rw, `{"data":[{"id":"55","name":"Tecnonucleous","username":"tecnonucleous","access_token":"%s","tasks":["CREATE_CONTENT"]}]}`, pageToken)
+		}
+	})
+	mux.HandleFunc("POST /v27.0/55/feed", func(rw http.ResponseWriter, r *http.Request) {
+		var m struct{ Message string }
+		json.NewDecoder(r.Body).Decode(&m)
+		keep("facebook", m.Message)
+		fmt.Fprint(rw, `{"id":"55_66"}`)
+	})
+	mux.HandleFunc("POST /services/", func(rw http.ResponseWriter, r *http.Request) {
+		var m struct{ Text string }
+		json.NewDecoder(r.Body).Decode(&m)
+		if m.Text == "" {
+			rw.WriteHeader(400)
+			fmt.Fprint(rw, "no_text")
+			return
+		}
+		keep("slack", m.Text)
+		fmt.Fprint(rw, "ok")
+	})
+	mux.HandleFunc("POST /powerautomate/", func(rw http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		keep("teams", string(b))
+		rw.WriteHeader(202)
 	})
 	mux.HandleFunc("/page", func(rw http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(rw, `<html><link rel="alternate" type="application/rss+xml" href="/feed.xml">`)
@@ -548,15 +592,22 @@ func TestOnePostGoesToEveryNetwork(t *testing.T) {
 	if out := w.run("", "connection", "list"); !strings.Contains(out, longToken[len(longToken)-4:]) {
 		t.Errorf("which token was saved? %s", out)
 	}
-	w.run("", "recipe", "add", "all", "--from", "blog", "--to", "channel,sky,masto,community,hilos", "--delay", "0s")
+	w.run(userToken+" "+metaSecret, "connection", "add", "facebook", "page", "--page", "https://www.facebook.com/tecnonucleous")
+	w.run(slackHook, "connection", "add", "slack", "work", "--channel", "news")
+	w.run(teamsHook, "connection", "add", "teams", "office", "--channel", "Canal general")
+	if out := w.run("", "connection", "list"); strings.Count(out, "…cret") < 4 || strings.Contains(out, "secretsecret") {
+		t.Errorf("connections: %s", out)
+	}
+	w.run("", "recipe", "add", "all", "--from", "blog", "--to", "channel,sky,masto,community,hilos,page,work,office", "--delay", "0s")
 	w.publish()
 	w.serve()
-	w.wait("five sent", func() bool {
+	w.wait("all sent", func() bool {
 		out := w.run("", "deliveries")
 		return strings.Contains(out, "https://t.me/testing/7") && strings.Contains(out, "https://bsky.app/profile/tecnonucleous.com/post/") &&
-			strings.Contains(out, "/@tecnonucleous/1") && strings.Contains(out, "https://discord.com/channels/5/6/7") && strings.Contains(out, "https://www.threads.com/@tecnonucleous/post/abc")
+			strings.Contains(out, "/@tecnonucleous/1") && strings.Contains(out, "https://discord.com/channels/5/6/7") && strings.Contains(out, "https://www.threads.com/@tecnonucleous/post/abc") &&
+			strings.Contains(out, "https://www.facebook.com/55_66") && w.sent() == 8
 	})
-	w.stays(5)
+	w.stays(8)
 	if out, err := w.try("", "alerts", "sky"); err == nil {
 		t.Errorf("the notices would be public: %s", out)
 	}

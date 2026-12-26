@@ -2,7 +2,6 @@ package target
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -35,33 +34,8 @@ type Threads struct {
 }
 
 func NewThreads(client *safehttp.Client, base, address string) *Threads {
-	return &Threads{api: api{http: client, name: "Threads", describe: threadsError, again: threadsAgain}, base: base,
+	return &Threads{api: api{http: client, name: "Threads", describe: metaError, again: metaAgain}, base: base,
 		handle: strings.TrimPrefix(address, "@"), wait: time.Second}
-}
-
-type threadsFailure struct {
-	Error struct {
-		Message   string `json:"message"`
-		Detail    string `json:"error_user_msg"`
-		Code      int    `json:"code"`
-		Transient bool   `json:"is_transient"`
-	} `json:"error"`
-}
-
-func threadsError(b []byte) string {
-	var f threadsFailure
-	json.Unmarshal(b, &f)
-	if f.Error.Detail != "" {
-		return f.Error.Detail
-	}
-	return f.Error.Message
-}
-
-// threadsAgain finds the failures that pass with time, because Meta answers 400 to them too.
-func threadsAgain(b []byte) (limited, transient bool) {
-	var f threadsFailure
-	json.Unmarshal(b, &f)
-	return slices.Contains([]int{4, 17, 32, 613}, f.Error.Code), f.Error.Transient
 }
 
 // ThreadsAddress returns an account as @name.

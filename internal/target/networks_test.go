@@ -96,6 +96,17 @@ const (
 	tChange  = "GET /access_token"
 	tRenew   = "GET /refresh_access_token"
 
+	fMe       = "GET /v27.0/me"
+	fDebug    = "GET /v27.0/debug_token"
+	fPost     = "POST /v27.0/55/feed"
+	fPages    = "GET /v27.0/me/accounts"
+	fChange   = "GET /v27.0/oauth/access_token"
+	sPost     = "POST /services/T00000000/B00000000/" + slackKey
+	wPost     = "POST /powerautomate/automations/direct/workflows/abc/triggers/manual/paths/invoke"
+	slackKey  = "secretsecretsecretsecret"
+	pageToken = "EAAGpagesecretsecretsecretsecretsecret"
+	teamsHook = "https://env.12.environment.api.powerplatform.com:443/powerautomate/automations/direct/workflows/abc/triggers/manual/paths/invoke?api-version=1&sig=secretsecret"
+
 	threadsLong = "THAAlongsecretsecretsecretsecretsecretZD"
 	hookToken   = "secretsecretsecretsecretsecretsecretsecretsecret"
 	appPassword = "abcd-efgh-2345-6789"
@@ -108,6 +119,15 @@ func threadsDebug(lasts time.Duration, scopes string) string {
 	return fmt.Sprintf(`200 {"data":{"is_valid":true,"expires_at":%d,"scopes":["%s"]}}`, time.Now().Add(lasts).Unix(), strings.ReplaceAll(scopes, ",", `","`))
 }
 
+// facebookDebug is what Facebook says about a token. One that lasts 0 never expires.
+func facebookDebug(kind string, lasts time.Duration, scopes string) string {
+	until := int64(0)
+	if lasts != 0 {
+		until = time.Now().Add(lasts).Unix()
+	}
+	return fmt.Sprintf(`200 {"data":{"app_id":"77","type":"%s","is_valid":true,"expires_at":%d,"scopes":["%s"]}}`, kind, until, scopes)
+}
+
 func good() map[string]string {
 	return map[string]string{
 		bLogin: `200 {"accessJwt":"jwt","did":"did:plc:x","handle":"blog.test","active":true}`, bGet: `400 {"error":"RecordNotFound"}`,
@@ -115,6 +135,8 @@ func good() map[string]string {
 		mMe: `200 {"acct":"blog"}`, mPost: `200 {"id":"9","url":"https://elsewhere.test/@blog/9"}`,
 		tMe: `200 {"id":"17","username":"blog"}`, tDebug: threadsToken60, tPrepare: `200 {"id":"18"}`, tStatus: `200 {"status":"FINISHED"}`,
 		tPublish: `200 {"id":"19"}`, tLink: `200 {"permalink":"https://www.threads.com/@blog/post/x"}`,
+		fMe: `200 {"id":"55","name":"The blog","username":"The.Blog"}`, fDebug: facebookDebug("PAGE", 0, "pages_manage_posts"), fPost: `200 {"id":"55_66"}`,
+		sPost: "200 ok", wPost: "202 ", "HEAD /": "404 ",
 		dGet: `200 {"name":"CrossBits","guild_id":"5"}`, dPost: `200 {"id":"7","channel_id":"6"}`,
 	}
 }
@@ -138,6 +160,9 @@ func networks() []tested {
 			to.wait = time.Millisecond
 			return to
 		}, threadsLong, tPublish, tPrepare},
+		{"Facebook", func(n *network) Target { return NewFacebook(client, n.URL, "theblog") }, pageToken, fPost, fMe},
+		{"Slack", func(n *network) Target { return NewSlack(client, n.URL) }, "https://hooks.slack.com/services/T00000000/B00000000/" + slackKey, sPost, ""},
+		{"Teams", func(n *network) Target { return NewTeams(client, n.URL) }, teamsHook, wPost, ""},
 	}
 }
 
@@ -169,7 +194,7 @@ func TestWhatEachFailureMeans(t *testing.T) {
 			{"429 {}", false, Retry}, {"400 {}", false, Rejected}, {"401 {}", false, Rejected}, {"404 {}", false, Rejected}, {"301 {}", false, Rejected},
 			{"cut", true, Retry}, {"500 {}", true, Retry}, {"200 <html>", true, Retry}, {"429 {}", true, Retry}, {"401 {}", true, Rejected},
 		} {
-			if c.before && x.before == "" {
+			if c.before && x.before == "" || c.answer == "200 <html>" && (x.name == "Slack" || x.name == "Teams") { // any 200 is a yes there
 				continue
 			}
 			answers, broken := good(), x.publish
@@ -215,16 +240,19 @@ func TestCheckPublishesNothing(t *testing.T) {
 	for _, x := range networks() {
 		answers := good()
 		answers[mPost] = `422 {"error":"Validation failed: Text can't be blank"}`
+		answers[sPost] = "400 no_text"
 		n := newNetwork(t, answers)
 		if _, err := x.target(n).Check(t.Context(), vault.NewSecret(x.secret)); err != nil {
 			t.Errorf("%s: %v", x.name, err)
 		}
-		if n.count(bCreate)+n.count(dPost)+n.count(tPrepare)+n.count(tPublish) > 0 || n.count(mPost) > 0 && !strings.Contains(n.last(mPost).body, `"status":""`) {
+		if n.count(bCreate)+n.count(dPost)+n.count(tPrepare)+n.count(tPublish)+n.count(fPost)+n.count(wPost) > 0 ||
+			n.count(sPost) > 0 && n.last(sPost).body != "{}" || n.count(mPost) > 0 && !strings.Contains(n.last(mPost).body, `"status":""`) {
 			t.Errorf("%s: the check published something: %+v", x.name, n.calls)
 		}
 		answers[tDebug] = threadsDebug(60*24*time.Hour, "threads_basic")
 		answers[bLogin], answers[mPost], answers[dGet] = `401 {"error":"AuthenticationRequired"}`, `403 {}`, `404 {"message":"Unknown Webhook"}`
-		if found, err := x.target(n).Check(t.Context(), vault.NewSecret(x.secret)); err == nil {
+		answers[fDebug], answers[sPost] = facebookDebug("PAGE", 0, "pages_show_list"), "404 no_team"
+		if found, err := x.target(n).Check(t.Context(), vault.NewSecret(x.secret)); err == nil && x.name != "Teams" {
 			t.Errorf("%s says it works: %s", x.name, found)
 		}
 	}
@@ -340,6 +368,9 @@ func TestAddresses(t *testing.T) {
 		{MastodonAddress, "Mastodon.social", "https://mastodon.social"}, {MastodonAddress, "https://m.test/", "https://m.test"}, {MastodonAddress, "https://m.test/@me", ""},
 		{MastodonAddress, "https://a:b@m.test", ""}, {MastodonAddress, "", ""}, {MastodonAddress, "ftp://m.test", ""},
 		{ThreadsAddress, "Tecno.nucleous_", "@tecno.nucleous_"}, {ThreadsAddress, "@a b", ""}, {ThreadsAddress, "", ""}, {ThreadsAddress, "https://threads.com/@a", ""},
+		{FacebookAddress, "https://www.facebook.com/The.Blog/", "The.Blog"}, {FacebookAddress, "facebook.com/blog?ref=x", "blog"}, {FacebookAddress, "@blog", "blog"},
+		{FacebookAddress, "https://m.facebook.com/profile.php?id=123456", "123456"}, {FacebookAddress, "https://evil.test/blog", ""}, {FacebookAddress, "a b", ""}, {FacebookAddress, "", ""},
+		{TeamsAddress, "Canal general ñ", "Canal general ñ"}, {TeamsAddress, "", ""}, {TeamsAddress, "a\nb", ""},
 		{DiscordAddress, "news", "#news"}, {DiscordAddress, "#noticias-ñ", "#noticias-ñ"}, {DiscordAddress, "a b", ""}, {DiscordAddress, "", ""},
 	} {
 		if got, err := c.check(c.in); got != c.want || (err == nil) != (c.want != "") {

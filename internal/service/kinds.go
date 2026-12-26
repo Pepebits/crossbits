@@ -17,6 +17,9 @@ const (
 	Mastodon   = "mastodon"
 	Discord    = "discord"
 	Threads    = "threads"
+	Facebook   = "facebook"
+	Slack      = "slack"
+	Teams      = "teams"
 	WebhookOut = "webhook-out"
 )
 
@@ -34,6 +37,7 @@ type Kind struct {
 	// credential or, with Generated, CrossBits makes it and the other side copies it.
 	Secret    string
 	Generated bool
+	Renews    bool // its credential expires and CrossBits renews it
 	// address checks what a person wrote and returns it as it is saved.
 	address func(string) (string, error)
 }
@@ -54,7 +58,13 @@ var Kinds = []Kind{
 	{ID: Discord, Name: "Discord", Hint: text.New("A channel of a server, with a webhook"),
 		Flag: "channel", Example: "#news", Secret: "Webhook URL", address: target.DiscordAddress},
 	{ID: Threads, Name: "Threads", Hint: text.New("An account, with a token of a Meta app of yours"),
-		Flag: "handle", Example: "@name", Page: "https://developers.facebook.com/apps/", Secret: "Access token (if it lasts an hour, add a space and the secret of the Threads app)", address: target.ThreadsAddress},
+		Flag: "handle", Example: "@name", Page: "https://developers.facebook.com/apps/", Secret: "Access token (if it lasts an hour, add a space and the secret of the Threads app)", Renews: true, address: target.ThreadsAddress},
+	{ID: Facebook, Name: "Facebook", Hint: text.New("A page, with a token of a Meta app of yours"),
+		Flag: "page", Example: "https://www.facebook.com/name", Page: "https://developers.facebook.com/tools/explorer/", Secret: "Access token, a space and the secret of the app", address: target.FacebookAddress},
+	{ID: Slack, Name: "Slack", Hint: text.New("A channel of a workspace, with a webhook"),
+		Flag: "channel", Example: "#news", Page: "https://api.slack.com/apps", Secret: "Webhook URL", address: target.DiscordAddress},
+	{ID: Teams, Name: "Teams", Hint: text.New("A channel or a chat, with a webhook of Workflows"),
+		Flag: "channel", Example: "General", Secret: "Webhook URL", address: target.TeamsAddress},
 	{ID: WebhookOut, Name: "Webhook", Hint: text.New("n8n, Zapier or any program that takes a POST"),
 		Flag: "url", Example: "https://example.com/hook", Generated: true, address: source.FeedURL},
 }
@@ -105,6 +115,12 @@ func (s *Service) Target(c store.Connection) (target.Target, error) {
 		return target.NewDiscord(s.HTTP, s.DiscordAPI), nil
 	case Threads:
 		return target.NewThreads(s.HTTP, s.ThreadsAPI, c.Address), nil
+	case Facebook:
+		return target.NewFacebook(s.HTTP, s.FacebookAPI, c.Address), nil
+	case Slack:
+		return target.NewSlack(s.HTTP, s.SlackAPI), nil
+	case Teams:
+		return target.NewTeams(s.HTTP, s.TeamsAPI), nil
 	case WebhookOut:
 		return target.NewWebhook(s.HTTP, c.Address), nil
 	}

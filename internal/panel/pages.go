@@ -512,6 +512,7 @@ type connectionRow struct {
 	Service string
 	Source  bool
 	Made    bool // its credential is generated
+	Renews  bool
 	HookURL string
 	Hint    string
 	Alerts  bool
@@ -557,7 +558,7 @@ func (p *panel) connections(r *request) error {
 		if err != nil {
 			return err
 		}
-		row := connectionRow{c, kind.Name, kind.Source, kind.Generated, p.HookURL(c), p.Hint(r.ctx, c), c.ID == alerts.ID, usedBy(c, recipes)}
+		row := connectionRow{c, kind.Name, kind.Source, kind.Generated, kind.Renews, p.HookURL(c), p.Hint(r.ctx, c), c.ID == alerts.ID, usedBy(c, recipes)}
 		g := &d.Groups[1]
 		if row.Source {
 			g = &d.Groups[0]
@@ -645,7 +646,7 @@ func (r *request) secret(kind service.Kind) vault.Secret {
 	if kind.Generated {
 		return service.NewSecret()
 	}
-	// Threads may need two. They go together, as the command takes them.
+	// Threads and Facebook may need two. They go together, as the command takes them.
 	return vault.NewSecret(strings.TrimSpace(r.PostFormValue("secret") + " " + r.PostFormValue("app_secret")))
 }
 

@@ -40,10 +40,14 @@ type Target interface {
 	Check(ctx context.Context, cred vault.Secret) (text.Message, error)
 }
 
-// Expiring is a Target whose credential stops working on a date.
-type Expiring interface {
-	// Accept takes what a person wrote and returns what has to be kept and until when it works.
+// Accepter is a Target that does not keep what a person writes as it is.
+type Accepter interface {
+	// Accept takes what a person wrote and returns what has to be kept and until when it works. Zero is always.
 	Accept(ctx context.Context, written vault.Secret) (vault.Secret, time.Time, error)
+}
+
+// Renewer is a Target whose credential stops working on a date and can be changed for another before.
+type Renewer interface {
 	// Renew returns the credential that replaces a working one.
 	Renew(ctx context.Context, cred vault.Secret) (vault.Secret, time.Time, error)
 }

@@ -31,6 +31,9 @@ type Service struct {
 	BlueskyAPI  string
 	DiscordAPI  string
 	ThreadsAPI  string
+	FacebookAPI string
+	SlackAPI    string
+	TeamsAPI    string // empty but in tests: the webhook has the address
 	HooksURL    string // how other programs reach the incoming webhooks. Empty when they are off
 	// Vault gives the master key when an action needs it. Most do not.
 	Vault func(context.Context) (*vault.Vault, error)
@@ -111,7 +114,7 @@ func (s *Service) accept(ctx context.Context, c *store.Connection, written vault
 	if err != nil {
 		return written, err
 	}
-	if x, ok := tgt.(target.Expiring); ok {
+	if x, ok := tgt.(target.Accepter); ok {
 		written, c.ExpiresAt, err = x.Accept(ctx, written)
 	}
 	return written, err
