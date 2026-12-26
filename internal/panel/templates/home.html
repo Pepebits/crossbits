@@ -3,26 +3,21 @@
 {{define "content"}}
 {{with .Data}}
 <div id="live" class="stack">
-{{if not .HasRecipe}}
-<section class="card"><h2>{{t "Three steps to start"}}</h2>
-<ol class="steps">
-  <li{{if .HasSource}} class="done"{{end}}><a href="/connect">{{t "Connect a source"}}</a>{{if .HasSource}} <span class="badge sent">{{t "Done"}}</span>{{end}}</li>
-  <li{{if .HasTarget}} class="done"{{end}}><a href="/connect">{{t "Connect a network"}}</a>{{if .HasTarget}} <span class="badge sent">{{t "Done"}}</span>{{end}}</li>
-  <li><a href="/recipes/new">{{t "Join them with a recipe"}}</a></li>
-</ol></section>
-{{end}}
+{{if and $.Setup (not .Pending) (not .Sent)}}<p>{{t "CrossBits reads a source and publishes what is new on your targets, by itself."}}</p>
+<div class="row"><a class="button primary" href="{{$.Setup.Next}}">{{t "Go on"}}</a></div>{{else}}
 {{range .PausedRecipes}}<div class="note warn"><p><strong>{{t "The recipe %s is paused" .Name}}</strong>: {{msg .PauseReason}}.</p><a class="button" href="/recipes/{{.ID}}">{{t "Look at it"}}</a></div>{{end}}
 {{if .Problems}}
 <section class="card"><h2>{{t "Need you"}}</h2>
-<ul class="list">{{range .Problems}}<li><div class="what">{{template "badge" .State}} <strong>{{.Title}}</strong> <span class="muted"><span class="service">→ {{logo .TargetKind}}{{.TargetName}}</span></span><p class="muted">{{msg .Note}}</p></div><div class="row">{{template "decide" .}}</div></li>{{end}}</ul></section>
+<ul class="list">{{range .Problems}}<li><div class="what">{{template "badge" .State}} <strong>{{.Title}}</strong> <span class="muted"><span class="service">→ {{logo .TargetKind}}{{.TargetName}}</span></span><p class="muted">{{msg .Note}}</p>{{if eq .State "doubtful"}}<p>{{t "Is it published on %s? Look there and say it here." .TargetName}}</p>{{end}}</div><div class="row">{{template "decide" .}}</div></li>{{end}}</ul></section>
 {{end}}
 <section class="card"><h2>{{t "Waiting to go out"}}</h2>
-{{if .Pending}}<ul class="list">{{range .Pending}}<li><div class="what"><strong>{{.Title}}</strong> <span class="muted"><span class="service">→ {{logo .TargetKind}}{{.TargetName}}</span></span><p class="muted">{{template "when" .DueAt}}{{if not .Note.IsZero}} · {{msg .Note}}{{end}}</p></div><div class="row">{{template "decide" .}}</div></li>{{end}}</ul>
+{{if .Pending}}<ul class="list">{{range .Pending}}<li><div class="what"><strong>{{.Title}}</strong> <span class="muted"><span class="service">→ {{logo .TargetKind}}{{.TargetName}}</span></span><p class="muted">{{t "Goes out"}} <time datetime="{{iso .DueAt}}" data-relative>{{utc .DueAt}}</time>{{if not .Note.IsZero}} · {{msg .Note}}{{end}}</p></div><div class="row">{{template "decide" .}}</div></li>{{end}}</ul>
 {{else}}<p class="muted">{{t "Nothing is waiting. What is new appears here by itself."}}</p>{{end}}</section>
 <section class="card"><h2>{{t "Last published"}}</h2>
-{{if .Sent}}<ul class="list">{{range .Sent}}<li><div class="what">{{if .RemoteURL}}<a href="{{.RemoteURL}}" rel="noreferrer" target="_blank">{{.Title}}</a>{{else}}<strong>{{.Title}}</strong>{{end}} <span class="muted"><span class="service">→ {{logo .TargetKind}}{{.TargetName}}</span></span><p class="muted">{{template "when" .SentAt}}</p></div></li>{{end}}</ul>
-<p><a href="/history">{{t "See the whole history"}}</a></p>
+{{if .Sent}}<ul class="list">{{range .Sent}}<li><div class="what">{{if .RemoteURL}}<a href="{{.RemoteURL}}" rel="noreferrer" target="_blank">{{.Title}}{{template "away"}}</a>{{else}}<strong>{{.Title}}</strong>{{end}} <span class="muted"><span class="service">→ {{logo .TargetKind}}{{.TargetName}}</span></span><p class="muted">{{template "when" .SentAt}}</p></div></li>{{end}}</ul>
+<p><a class="roomy" href="/history">{{t "See the whole history"}}</a></p>
 {{else}}<p class="muted">{{t "Nothing has been published yet."}}</p>{{end}}</section>
+{{end}}
 {{if .Notices}}<section class="card"><h2>{{t "Notices"}}</h2>
 <ul class="list notices">{{range .Notices}}<li><p>{{msg .Text}}</p><p class="muted">{{template "when" .CreatedAt}}</p></li>{{end}}</ul></section>{{end}}
 </div>

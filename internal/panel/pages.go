@@ -26,22 +26,66 @@ func (r *request) id() (int64, error) {
 	return id, nil
 }
 
+// ---------- the first steps ----------
+
+// setup is how far somebody has got before the first recipe.
+type setup struct {
+	Source, Target string // the first one of each, empty when there is none
+	HasRecipe      bool
+}
+
+func (p *panel) setup(r *request) (s setup, err error) {
+	sources, targets, err := p.ends(r)
+	if err != nil {
+		return s, err
+	}
+	if len(sources) > 0 {
+		s.Source = sources[0].Name
+	}
+	if len(targets) > 0 {
+		s.Target = targets[0].Name
+	}
+	recipes, err := p.Store.Recipes(r.ctx)
+	s.HasRecipe = len(recipes) > 0
+	return s, err
+}
+
+// Next is the page of the step that is missing.
+func (s setup) Next() string {
+	switch {
+	case s.Source == "":
+		return "/connect?of=source"
+	case s.Target == "":
+		return "/connect?of=target"
+	}
+	return "/recipes/new"
+}
+
+// after is where somebody goes once a connection is saved: to the next step of the first recipe, or back to
+// the list with the offer of using it.
+func (p *panel) after(r *request, c store.Connection) (to string, next flash, err error) {
+	s, err := p.setup(r)
+	if err != nil {
+		return "", next, err
+	}
+	q := "/recipes/new?to="
+	if service.IsSource(c) {
+		q = "/recipes/new?from="
+	}
+	if !s.HasRecipe {
+		return s.Next(), next, nil
+	}
+	return "/connections", flash{Link: q + c.Name, Do: text.New("Use it in a recipe")}, nil
+}
+
 // ---------- home ----------
 
 func (p *panel) home(r *request) error {
 	var d struct {
-		Pending, Problems, Sent         []store.Delivery
-		Notices                         []store.Notice
-		HasSource, HasTarget, HasRecipe bool
-		PausedRecipes                   []store.Recipe
-	}
-	connections, err := p.Store.Connections(r.ctx)
-	if err != nil {
-		return err
-	}
-	for _, c := range connections {
-		d.HasSource = d.HasSource || service.IsSource(c)
-		d.HasTarget = d.HasTarget || !service.IsSource(c)
+		Pending, Problems, Sent []store.Delivery
+		Notices                 []store.Notice
+		HasRecipe               bool
+		PausedRecipes           []store.Recipe
 	}
 	recipes, err := p.Store.Recipes(r.ctx)
 	if err != nil {
@@ -129,6 +173,18 @@ func (p *panel) delivery(r *request) error {
 
 // ---------- recipes ----------
 
+// problem is an error as a form shows it, with its field.
+func (r *request) problem(err error) (message, field string) {
+	if err == nil {
+		return "", ""
+	}
+	var f *service.FieldError
+	if errors.As(err, &f) {
+		field = f.Field
+	}
+	return text.ErrorIn(r.lang, err), field
+}
+
 func (p *panel) recipes(r *request) error {
 	recipes, err := p.Store.Recipes(r.ctx)
 	if err != nil {
@@ -162,6 +218,7 @@ type recipeTarget struct {
 	Address  string
 	Chosen   bool
 	Template string
+	Custom   bool // the text is not the usual one of its network
 }
 
 type recipePage struct {
@@ -171,6 +228,7 @@ type recipePage struct {
 	Targets []recipeTarget
 	Pending int
 	Error   string
+	Field   string // where the error is, if it is in one
 	Preview previewPart
 }
 
@@ -182,14 +240,16 @@ type previewPart struct {
 	Empty bool // there is nothing yet, so the item is invented
 }
 
-func (p *panel) showRecipe(r *request, status int, rec *store.Recipe, f service.RecipeForm, problem string) error {
-	d := recipePage{Recipe: rec, Form: f, Error: problem}
+func (p *panel) showRecipe(r *request, status int, rec *store.Recipe, f service.RecipeForm, problem error) error {
+	d := recipePage{Recipe: rec, Form: f}
+	d.Error, d.Field = r.problem(problem)
 	sources, targets, err := p.ends(r)
 	if err != nil {
 		return err
 	}
 	if len(sources) == 0 || len(targets) == 0 {
-		return p.back(r, "/connections", text.New("A recipe needs a source and a target. Connect them first."), nil)
+		s, err := p.setup(r)
+		return p.back(r, s.Next(), text.New("A recipe needs a source and a target. Connect them first."), err)
 	}
 	d.Sources = sources
 	if d.Form.From == "" {
@@ -201,9 +261,11 @@ func (p *panel) showRecipe(r *request, status int, rec *store.Recipe, f service.
 			return err
 		}
 		t := recipeTarget{Name: c.Name, Kind: c.Kind, Address: c.Address, Chosen: slices.Contains(f.To, c.Name), Template: f.Templates[c.Name]}
+		usual := string(tgt.DefaultTemplate())
 		if t.Template == "" {
-			t.Template = string(tgt.DefaultTemplate())
+			t.Template = usual
 		}
+		t.Custom = strings.TrimSpace(strings.ReplaceAll(t.Template, "\r\n", "\n")) != usual || d.Field == "template:"+c.Name
 		d.Targets = append(d.Targets, t)
 	}
 	if rec != nil {
@@ -216,13 +278,15 @@ func (p *panel) showRecipe(r *request, status int, rec *store.Recipe, f service.
 }
 
 func (p *panel) recipeNew(r *request) error {
-	f := service.RecipeForm{Delay: service.DefaultDelay}
-	if _, targets, err := p.ends(r); err != nil {
+	f := service.RecipeForm{Delay: service.DefaultDelay, From: r.FormValue("from")}
+	if to := r.FormValue("to"); to != "" {
+		f.To = []string{to}
+	} else if _, targets, err := p.ends(r); err != nil {
 		return err
 	} else if len(targets) == 1 {
 		f.To = []string{targets[0].Name}
 	}
-	return p.showRecipe(r, http.StatusOK, nil, f, "")
+	return p.showRecipe(r, http.StatusOK, nil, f, nil)
 }
 
 func (p *panel) recipeByID(r *request) (store.Recipe, error) {
@@ -238,7 +302,7 @@ func (p *panel) recipeEdit(r *request) error {
 	if err != nil {
 		return err
 	}
-	return p.showRecipe(r, http.StatusOK, &rec, service.FormOf(rec), "")
+	return p.showRecipe(r, http.StatusOK, &rec, service.FormOf(rec), nil)
 }
 
 // form reads a recipe from the request.
@@ -246,7 +310,7 @@ func (r *request) form() (service.RecipeForm, error) {
 	if err := r.ParseForm(); err != nil {
 		return service.RecipeForm{}, text.Errorf("the form is too large or is not valid")
 	}
-	f := service.RecipeForm{Name: r.PostFormValue("name"), From: r.PostFormValue("from"), To: r.PostForm["to"], Templates: map[string]string{},
+	f := service.RecipeForm{Name: service.Slug(r.PostFormValue("name")), From: r.PostFormValue("from"), To: r.PostForm["to"], Templates: map[string]string{},
 		Tags: r.PostFormValue("tags"), ExcludeTags: r.PostFormValue("exclude_tags"), Authors: r.PostFormValue("authors"),
 		DryRun: r.PostFormValue("mode") != "live"}
 	for key, v := range r.PostForm {
@@ -256,7 +320,7 @@ func (r *request) form() (service.RecipeForm, error) {
 	}
 	minutes, err := strconv.Atoi(r.PostFormValue("delay"))
 	if err != nil || minutes < 0 || minutes > int(service.MaxDelay.Minutes()) {
-		return f, text.Errorf("the margin must be between 0 and 24 hours")
+		return f, &service.FieldError{Field: "delay", Err: text.Errorf("the margin must be between 0 and 24 hours")}
 	}
 	f.Delay = time.Duration(minutes) * time.Minute
 	return f, nil
@@ -275,6 +339,13 @@ func (p *panel) recipeSave(r *request) error {
 	if rec != nil {
 		f.From = rec.SourceName // it does not change: another source is another recipe
 	}
+	if err == nil && f.Name == "" {
+		if rec != nil {
+			f.Name = rec.Name
+		} else if f.Name, err = p.RecipeName(r.ctx, f); err != nil {
+			return err
+		}
+	}
 	if err == nil {
 		if rec == nil {
 			_, err = p.CreateRecipe(r.ctx, f)
@@ -283,7 +354,7 @@ func (p *panel) recipeSave(r *request) error {
 		}
 	}
 	if err != nil {
-		return p.showRecipe(r, http.StatusUnprocessableEntity, rec, f, text.ErrorIn(r.lang, err))
+		return p.showRecipe(r, http.StatusUnprocessableEntity, rec, f, err)
 	}
 	done := text.New("Saved. What is new from now on goes out by itself.")
 	if f.DryRun {
@@ -400,11 +471,28 @@ type connectionRow struct {
 	HookURL string
 	Hint    string
 	Alerts  bool
+	Recipes []store.Recipe // the ones that use it
 }
 
 type connectionsPage struct {
+	Groups []connectionGroup
+	Chats  []connectionRow // where the notices can go
+}
+
+type connectionGroup struct {
+	Title text.Message
+	Of    string
 	List  []connectionRow
-	Chats []connectionRow // where the notices can go
+}
+
+// usedBy are the recipes that a connection cannot leave.
+func usedBy(c store.Connection, recipes []store.Recipe) (out []store.Recipe) {
+	for _, x := range recipes {
+		if x.SourceID == c.ID || slices.ContainsFunc(x.Targets, func(t store.RecipeTarget) bool { return t.ID == c.ID }) {
+			out = append(out, x)
+		}
+	}
+	return out
 }
 
 func (p *panel) connections(r *request) error {
@@ -413,14 +501,22 @@ func (p *panel) connections(r *request) error {
 		return err
 	}
 	alerts, _ := queue.Alerts(r.ctx, p.Store) // none is fine
-	var d connectionsPage
+	recipes, err := p.Store.Recipes(r.ctx)
+	if err != nil {
+		return err
+	}
+	d := connectionsPage{Groups: []connectionGroup{{Title: text.New("Sources"), Of: "source"}, {Title: text.New("Targets"), Of: "target"}}}
 	for _, c := range list {
 		kind, err := service.KindOf(c.Kind)
 		if err != nil {
 			return err
 		}
-		row := connectionRow{c, kind.Name, kind.Source, kind.Generated, p.HookURL(c), p.Hint(r.ctx, c), c.ID == alerts.ID}
-		d.List = append(d.List, row)
+		row := connectionRow{c, kind.Name, kind.Source, kind.Generated, p.HookURL(c), p.Hint(r.ctx, c), c.ID == alerts.ID, usedBy(c, recipes)}
+		g := &d.Groups[1]
+		if row.Source {
+			g = &d.Groups[0]
+		}
+		g.List = append(g.List, row)
 		if service.CanAlert(c) {
 			d.Chats = append(d.Chats, row)
 		}
@@ -446,6 +542,12 @@ func (p *panel) connect(r *request) error {
 		}
 		g.Kinds = append(g.Kinds, k)
 	}
+	switch r.FormValue("of") { // one step at a time
+	case "source":
+		groups = groups[:1]
+	case "target":
+		groups = groups[1:]
+	}
 	return p.render(r, http.StatusOK, "connect", "connections", groups)
 }
 
@@ -453,8 +555,10 @@ type connectionPage struct {
 	Kind     service.Kind
 	Name     string
 	Address  string
-	Existing *store.Connection // to replace its credential
+	Existing *connectionRow // when it is saved already
+	Off      bool           // incoming webhooks are off, so this one would receive nothing
 	Error    string
+	Field    string // where the error is, if it is in one
 }
 
 func (p *panel) connectionNew(r *request) error {
@@ -462,7 +566,7 @@ func (p *panel) connectionNew(r *request) error {
 	if err != nil {
 		return errNotFound
 	}
-	return p.render(r, http.StatusOK, "connection", "connections", connectionPage{Kind: kind})
+	return p.render(r, http.StatusOK, "connection", "connections", connectionPage{Kind: kind, Off: kind.ID == service.WebhookIn && p.HooksURL == ""})
 }
 
 func (p *panel) connectionAdd(r *request) error {
@@ -470,7 +574,7 @@ func (p *panel) connectionAdd(r *request) error {
 	if err != nil {
 		return errNotFound
 	}
-	d := connectionPage{Kind: kind, Name: r.PostFormValue("name"), Address: r.PostFormValue("address")}
+	d := connectionPage{Kind: kind, Name: service.Slug(r.PostFormValue("name")), Address: r.PostFormValue("address")}
 	secret := r.secret(kind)
 	c, err := p.NewConnection(r.ctx, kind.ID, d.Name, d.Address)
 	var found text.Message
@@ -479,13 +583,15 @@ func (p *panel) connectionAdd(r *request) error {
 	}
 	if err != nil {
 		// The credential never goes back to the page.
-		d.Error = text.ErrorIn(r.lang, err)
+		d.Error, d.Field = r.problem(err)
 		return p.render(r, http.StatusUnprocessableEntity, "connection", "connections", d)
 	}
 	if kind.Generated {
 		return p.showSecret(r, kind, c, secret)
 	}
-	return p.back(r, "/connections", text.New("Saved. It works: %s", found), nil)
+	to, f, err := p.after(r, c)
+	f.Message = text.New("%s is saved. It works: %s", c.Name, found)
+	return p.backWith(r, to, f, err)
 }
 
 // secret is the credential of the form, or a new one when CrossBits makes it.
@@ -499,7 +605,12 @@ func (r *request) secret(kind service.Kind) vault.Secret {
 // showSecret is the only page with a credential, right after CrossBits makes it. It is the answer to the form
 // and not a page of its own, so it cannot be visited again.
 func (p *panel) showSecret(r *request, kind service.Kind, c store.Connection, secret vault.Secret) error {
+	next, _, err := p.after(r, c)
+	if err != nil {
+		return err
+	}
 	return p.render(r, http.StatusOK, "secret", "connections", map[string]any{
+		"Next": next,
 		"Name": c.Name, "Address": c.Address, "Source": kind.Source, "URL": p.HookURL(c), "Secret": secret.Reveal(),
 	})
 }
@@ -512,16 +623,45 @@ func (p *panel) connectionByID(r *request) (store.Connection, error) {
 	return p.Store.ConnectionByID(r.ctx, id)
 }
 
-func (p *panel) connectionSecret(r *request) error {
-	c, err := p.connectionByID(r)
-	if err != nil {
-		return err
-	}
+// edit shows a saved connection, with the problem of the last try if there was one.
+func (p *panel) edit(r *request, c store.Connection, name string, problem error) error {
 	kind, err := service.KindOf(c.Kind)
 	if err != nil {
 		return err
 	}
-	return p.render(r, http.StatusOK, "connection", "connections", connectionPage{Kind: kind, Existing: &c})
+	recipes, err := p.Store.Recipes(r.ctx)
+	if err != nil {
+		return err
+	}
+	d := connectionPage{Kind: kind, Name: name, Existing: &connectionRow{Connection: c, Service: kind.Name, Source: kind.Source, HookURL: p.HookURL(c), Recipes: usedBy(c, recipes)}}
+	status := http.StatusOK
+	if problem != nil {
+		status = http.StatusUnprocessableEntity
+		d.Error, d.Field = r.problem(problem)
+	}
+	return p.render(r, status, "edit", "connections", d)
+}
+
+func (p *panel) connectionEdit(r *request) error {
+	c, err := p.connectionByID(r)
+	if err != nil {
+		return err
+	}
+	return p.edit(r, c, c.Name, nil)
+}
+
+func (p *panel) connectionRename(r *request) error {
+	c, err := p.connectionByID(r)
+	if err != nil {
+		return err
+	}
+	name := service.Slug(r.PostFormValue("name"))
+	err = p.Rename(r.ctx, c, name)
+	var f *service.FieldError
+	if errors.As(err, &f) {
+		return p.edit(r, c, name, err)
+	}
+	return p.back(r, "/connections", text.New("Now it is called %s.", name), err)
 }
 
 func (p *panel) connectionReplace(r *request) error {
@@ -536,13 +676,12 @@ func (p *panel) connectionReplace(r *request) error {
 	secret := r.secret(kind)
 	found, err := p.ReplaceSecret(r.ctx, c, secret)
 	if err != nil {
-		return p.render(r, http.StatusUnprocessableEntity, "connection", "connections",
-			connectionPage{Kind: kind, Existing: &c, Error: text.ErrorIn(r.lang, err)})
+		return p.edit(r, c, c.Name, &service.FieldError{Field: "secret", Err: err})
 	}
 	if kind.Generated {
 		return p.showSecret(r, kind, c, secret)
 	}
-	return p.back(r, "/connections", text.New("Saved. It works: %s", found), nil)
+	return p.back(r, "/connections", text.New("%s is saved. It works: %s", c.Name, found), nil)
 }
 
 func (p *panel) connectionDo(r *request) error {
@@ -553,9 +692,12 @@ func (p *panel) connectionDo(r *request) error {
 	switch r.PathValue("do") {
 	case "check":
 		found, err := p.CheckConnection(r.ctx, c)
-		return p.back(r, "/connections", text.New("It works: %s", found), err)
+		return p.back(r, "/connections", text.New("%s works: %s", c.Name, found), err)
 	case "remove":
-		done := text.New("%s was removed. Its credential is still valid: revoke it where you made it.", c.Name)
+		done := text.New("%s was removed.", c.Name)
+		if k, err := service.KindOf(c.Kind); err == nil && k.Secret != "" {
+			done = text.New("%s was removed. Its credential is still valid: revoke it where you made it.", c.Name)
+		}
 		return p.back(r, "/connections", done, p.Store.RemoveConnection(r.ctx, c.ID))
 	}
 	return errNotFound

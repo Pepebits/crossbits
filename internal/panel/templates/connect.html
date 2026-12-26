@@ -1,7 +1,7 @@
 {{define "title"}}{{t "Add a connection"}}{{end}}
 {{define "content"}}
 {{range .Data}}<section class="stack"><div><h2>{{msg .Title}}</h2><p class="muted">{{msg .Hint}}</p></div>
-<ul class="cards">{{range .Kinds}}<li><a class="card choice" href="/connect/{{.ID}}"><strong class="service">{{logo .ID}}<span>{{.Name}}</span></strong><span class="muted">{{msg .Hint}}</span></a></li>{{end}}</ul></section>
+<ul class="cards">{{range .Kinds}}<li><a class="card choice" href="/connect/{{.ID}}"><h3 class="service">{{logo .ID}}<span>{{.Name}}</span></h3><span class="muted">{{msg .Hint}}</span></a></li>{{end}}</ul></section>
 {{end}}
-<p><a class="button" href="/connections">{{t "Go back"}}</a></p>
+<div class="row"><a class="button" href="/connections">{{t "Go back"}}</a>{{if eq (len .Data) 1}}<a class="button" href="/connect">{{t "See everything that can be connected"}}</a>{{end}}</div>
 {{end}}

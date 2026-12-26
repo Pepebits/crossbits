@@ -6,12 +6,12 @@
 <div class="table-wrap" tabindex="0" role="region" aria-label="{{t "History"}}"><table>
 <thead><tr><th>{{t "Post"}}</th><th>{{t "State"}}</th><th>{{t "Target"}}</th><th>{{t "When"}}</th><th>{{t "Details"}}</th></tr></thead>
 <tbody>{{range .Data.List}}<tr>
-<th scope="row">{{if .RemoteURL}}<a href="{{.RemoteURL}}" rel="noreferrer" target="_blank">{{.Title}}</a>{{else}}{{.Title}}{{end}}</th>
+<th scope="row">{{if .RemoteURL}}<a href="{{.RemoteURL}}" rel="noreferrer" target="_blank">{{.Title}}{{template "away"}}</a>{{else}}{{.Title}}{{end}}</th>
 <td data-label="{{t "State"}}">{{template "badge" .State}}</td><td data-label="{{t "Target"}}"><span class="service">{{logo .TargetKind}}{{.TargetName}}</span></td>
 <td data-label="{{t "When"}}">{{if .SentAt.IsZero}}{{template "when" .DueAt}}{{else}}{{template "when" .SentAt}}{{end}}</td>
 <td data-label="{{t "Details"}}">{{with msg .Note}}<span class="note-text">{{.}}</span>{{end}}
 {{- if or (eq .State "cancelled") (eq .State "expired") (eq .State "dry-run")}}{{if .RecipeID}}<form method="post" action="/deliveries/{{.ID}}/retry" data-confirm="{{t "%q goes to %s now, without a margin." .Title .TargetName}}" data-yes="{{t "Publish"}}"><input type="hidden" name="from" value="history"><button class="link-button">{{t "Publish it"}}</button></form>{{end}}{{end}}
-{{- if or (eq .State "doubtful") (eq .State "failed") (eq .State "pending")}}<a href="/">{{t "Decide in the summary"}}</a>{{end}}</td>
+{{- if or (eq .State "doubtful") (eq .State "failed") (eq .State "pending")}}<a class="roomy" href="/">{{t "Decide in the summary"}}</a>{{end}}</td>
 </tr>{{end}}</tbody></table></div>
 <div class="row">{{if not .Data.First}}<a class="button" href="/history{{if .Data.State}}?state={{.Data.State}}{{end}}">{{t "Newest"}}</a>{{end}}{{if .Data.Next}}<a class="button" href="/history?before={{.Data.Next}}{{if .Data.State}}&amp;state={{.Data.State}}{{end}}">{{t "Older"}}</a>{{end}}</div>
 {{else}}<div class="card"><p class="muted">{{t "There is nothing here."}}</p></div>{{end}}

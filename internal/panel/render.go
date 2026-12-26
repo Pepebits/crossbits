@@ -2,7 +2,9 @@ package panel
 
 import (
 	"bytes"
+	"encoding/json"
 	"html/template"
+	"net/http"
 	"strings"
 	"time"
 
@@ -16,6 +18,8 @@ type view struct {
 	Lang     text.Lang
 	Section  string // the open item of the menu
 	Flash    *flash
+	Setup    *setup // until there is a recipe
+	Problem  bool   // the form came back with an error
 	Paused   bool
 	Problems int
 	Year     int
@@ -23,7 +27,7 @@ type view struct {
 	Data     any
 }
 
-var pages = []string{"login", "error", "home", "history", "recipes", "recipe", "connections", "connection", "connect", "secret"}
+var pages = []string{"login", "error", "home", "history", "recipes", "recipe", "connections", "connection", "connect", "edit", "secret"}
 
 func parseTemplates(assets string) map[text.Lang]map[string]*template.Template {
 	out := map[text.Lang]map[string]*template.Template{}
@@ -43,8 +47,15 @@ func parseTemplates(assets string) map[text.Lang]map[string]*template.Template {
 			"safe":    func(s string) template.HTML { return template.HTML(s) },
 			"minutes": func(d time.Duration) int { return int(d.Minutes()) },
 			"icon":    icon,
+			"example": example,
 			"logo":    logo,
-			"dict":    func(k string, v any) map[string]any { return map[string]any{k: v} },
+			"dict": func(pairs ...any) map[string]any {
+				m := map[string]any{}
+				for i := 0; i+1 < len(pairs); i += 2 {
+					m[pairs[i].(string)] = pairs[i+1]
+				}
+				return m
+			},
 		}
 		for _, page := range pages {
 			out[lang][page] = template.Must(template.New("layout.html").Funcs(funcs).
@@ -59,7 +70,7 @@ func (p *panel) render(r *request, status int, page, section string, data any) e
 }
 
 func (p *panel) renderPart(r *request, status int, page, part, section string, data any) error {
-	v := view{Lang: r.lang, Section: section, Year: time.Now().Year(), Version: p.version, Data: data}
+	v := view{Lang: r.lang, Section: section, Year: time.Now().Year(), Version: p.version, Problem: status == http.StatusUnprocessableEntity, Data: data}
 	if section != "" {
 		var err error
 		if v.Paused, err = queue.Paused(r.ctx, p.Store); err != nil {
@@ -72,6 +83,13 @@ func (p *panel) renderPart(r *request, status int, page, part, section string, d
 		v.Problems = len(problems)
 		if part == "layout.html" {
 			v.Flash = p.takeFlash(r)
+			s, err := p.setup(r)
+			if err != nil {
+				return err
+			}
+			if !s.HasRecipe {
+				v.Setup = &s
+			}
 		}
 	}
 	var out bytes.Buffer
@@ -104,8 +122,18 @@ var icons = map[string]string{
 	"connections": "M9 2v6M15 2v6M6 8h12v4a6 6 0 0 1-12 0zM12 18v4",
 	"history":     "M8 6h13M8 12h13M8 18h13M3 6h2M3 12h2M3 18h2",
 	"out":         "M10 3H4v18h6M9 12h12M17 8l4 4-4 4",
+	"away":        "M14 4h6v6M20 4l-9 9M9 5H4v15h15v-5",
+	"bad":         "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 7v6M12 16v1",
+	"good":        "M4 12l5 6L20 6",
 }
 
 func icon(name string) template.HTML {
 	return template.HTML(`<svg class="icon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="` + icons[name] + `"/></svg>`)
+}
+
+// example is a request that another program can send, ready to paste in a terminal.
+func example(url, secret, site, title, path string) string {
+	body, _ := json.Marshal(map[string]string{"title": title, "url": site + "/" + path})
+	quoted := strings.ReplaceAll(string(body), "'", `'\''`)
+	return "curl " + url + " \\\n  -H 'Authorization: Bearer " + secret + "' \\\n  -H 'Content-Type: application/json' \\\n  -d '" + quoted + "'"
 }

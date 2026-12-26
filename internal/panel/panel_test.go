@@ -135,9 +135,9 @@ func (w *world) has(page, part string) {
 func (w *world) connect() {
 	w.Helper()
 	_, page := w.post("/connect/ghost", "name", "blog", "address", w.remote.URL, "secret", ghostKey)
-	w.has(page, "Saved. It works")
+	w.has(page, "is saved. It works")
 	_, page = w.post("/connect/telegram", "name", "channel", "address", "@testing", "secret", " "+token+"\n")
-	w.has(page, "Saved. It works")
+	w.has(page, "is saved. It works")
 	_, page = w.post("/recipes/new", "name", "main", "from", "blog", "to", "channel", "delay", "10", "mode", "live", "template:channel", "<b>{title}</b>\r\n{url}")
 	w.has(page, "goes out by itself")
 }
@@ -281,7 +281,7 @@ func TestFromNothingToARecipe(t *testing.T) {
 	_, page = w.get("/connections")
 	w.has(page, "…cret")
 	_, page = w.post("/connections/1/check")
-	w.has(page, "It works: latest post")
+	w.has(page, "blog works: latest post")
 	_, page = w.post("/connections/2/remove")
 	w.has(page, "remove the recipe first")
 
@@ -291,7 +291,7 @@ func TestFromNothingToARecipe(t *testing.T) {
 		{"name", "x", "from", "blog", "delay", "10"},
 		{"name", "x", "from", "blog", "to", "channel", "delay", "-1"},
 		{"name", "x", "from", "blog", "to", "channel", "delay", "1441"},
-		{"name", "Bad Name", "from", "blog", "to", "channel", "delay", "1"},
+		{"name", strings.Repeat("long", 11), "from", "blog", "to", "channel", "delay", "1"},
 		{"name", "main", "from", "blog", "to", "channel", "delay", "1"},
 		{"name", "x", "from", "channel", "to", "channel", "delay", "1"},
 		{"name", "x", "from", "blog", "to", "channel", "delay", "1", "template:channel", "<b>{url}"},
@@ -374,7 +374,7 @@ func TestSpanish(t *testing.T) {
 	w.connect()
 	_, page := w.post("/language", "lang", "es")
 	w.has(page, `<html lang="es">`)
-	for path, part := range map[string]string{"/": "En espera de salir", "/recipes": "Receta nueva", "/recipes/1": "Así se verá", "/connections": "Añadir conexión", "/connect": "Dónde se publica.", "/history": "Historial", "/connect/telegram": "Token del bot"} {
+	for path, part := range map[string]string{"/": "En espera de salir", "/recipes": "Receta nueva", "/recipes/1": "Así se verá", "/connections": "Añadir conexión", "/connections/2": "Credencial nueva", "/connect": "Dónde se publica.", "/history": "Historial", "/connect/telegram": "Token del bot"} {
 		_, page := w.get(path)
 		w.has(page, part)
 		if strings.Contains(page, "%!") {
@@ -383,4 +383,64 @@ func TestSpanish(t *testing.T) {
 	}
 	_, page = w.post("/recipes/new", "name", "x", "from", "blog", "to", "channel", "delay", "1", "template:channel", "no")
 	w.has(page, "channel: al texto le falta {url}")
+}
+
+func TestTheFirstStepsLeadToARecipe(t *testing.T) {
+	w := newWorld(t)
+	w.enter()
+	_, page := w.get("/")
+	w.has(page, `href="/connect?of=source">Go on`)
+	// Without a name or https://, and with the name of a field that is wrong.
+	status, page := w.post("/connect/telegram", "address", "bad chat", "secret", token)
+	w.has(page, `id="address-error"`)
+	w.has(page, `aria-describedby="address-hint address-error" aria-invalid="true" autofocus`)
+	w.has(page, "<title>Error: ")
+	if status != http.StatusUnprocessableEntity {
+		t.Errorf("status %d", status)
+	}
+	_, page = w.post("/connect/telegram", "address", "@testing", "secret", token)
+	w.has(page, "testing is saved. It works")
+	w.has(page, `<h1>Add a connection</h1>`)
+	if strings.Contains(page, `href="/connect/telegram"`) {
+		t.Error("the step of the source shows the targets")
+	}
+	_, page = w.post("/connect/ghost", "name", "Mi Blog", "address", w.remote.URL, "secret", ghostKey)
+	w.has(page, "mi-blog is saved")
+	w.has(page, `<h1>New recipe</h1>`)
+	_, page = w.post("/recipes/new", "from", "mi-blog", "to", "testing", "delay", "10", "mode", "live", "tags", "Inteligencia Artificial, #no-social, a_b")
+	w.has(page, "mi-blog-testing")
+	if strings.Contains(page, "Three steps") {
+		t.Error("the first steps stay after the last one")
+	}
+	r, err := w.s.Store.RecipeByID(ctx, 1)
+	w.check(err)
+	if strings.Join(r.Filter.Tags, " ") != "inteligencia-artificial hash-no-social a_b" {
+		t.Errorf("tags: %q", r.Filter.Tags)
+	}
+
+	// Later, a new connection offers a recipe and does not repeat a name.
+	_, page = w.post("/connect/telegram", "address", "@testing", "secret", token)
+	w.has(page, `href="/recipes/new?to=testing-2">Use it in a recipe`)
+	_, page = w.get("/recipes/new?to=testing-2")
+	w.has(page, `value="testing-2" checked`)
+
+	// Renaming keeps the credential and the recipe.
+	_, page = w.post("/connections/1/name", "name", "testing-2")
+	w.has(page, "already in use")
+	_, page = w.post("/connections/1/name", "name", "El canal")
+	w.has(page, "Now it is called el-canal.")
+	_, page = w.post("/connections/1/check")
+	w.has(page, "el-canal works: ")
+	if r, _ := w.s.Store.RecipeByID(ctx, 1); r.Targets[0].Name != "el-canal" {
+		t.Errorf("%+v", r.Targets)
+	}
+	_, page = w.get("/connections/1")
+	w.has(page, "cannot be removed while a recipe uses it")
+	_, page = w.get("/connections/3")
+	w.has(page, `action="/connections/3/remove"`)
+	status, page = w.post("/connections/1/secret", "secret", "bad")
+	w.has(page, `id="secret-error"`)
+	if status != http.StatusUnprocessableEntity {
+		t.Errorf("status %d", status)
+	}
 }

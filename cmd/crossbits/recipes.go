@@ -71,7 +71,7 @@ func (a *app) recipeAdd(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	f.Name, f.To, f.Templates = pos[0], service.Split(to), map[string]string{}
+	f.Name, f.To, f.Templates = pos[0], strings.FieldsFunc(to, func(r rune) bool { return r == ',' || r == ' ' }), map[string]string{}
 	for _, name := range f.To {
 		f.Templates[name] = parseTemplate(template)
 	}

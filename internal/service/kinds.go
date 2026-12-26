@@ -28,6 +28,7 @@ type Kind struct {
 	Hint    text.Message
 	Flag    string // of the command, for the address
 	Example string // of an address
+	Page    string // where its credential is made, when it is the same for everybody
 	// Secret is what the command asks for. It is empty when a person has nothing to write: either there is no
 	// credential or, with Generated, CrossBits makes it and the other side copies it.
 	Secret    string
@@ -44,9 +45,9 @@ var Kinds = []Kind{
 	{ID: WebhookIn, Name: "Webhook", Source: true, Hint: text.New("Any program that can send a title and a link"),
 		Flag: "url", Example: "https://example.com", Generated: true, address: source.NormalizeURL},
 	{ID: Telegram, Name: "Telegram", Hint: text.New("A channel, a group or a private chat, with a bot"),
-		Flag: "chat", Example: "@channel", Secret: "Bot token", address: func(s string) (string, error) { return s, target.ValidTelegramChat(s) }},
+		Flag: "chat", Example: "@channel", Page: "https://t.me/BotFather", Secret: "Bot token", address: func(s string) (string, error) { return s, target.ValidTelegramChat(s) }},
 	{ID: Bluesky, Name: "Bluesky", Hint: text.New("An account, with an app password"),
-		Flag: "handle", Example: "@name.bsky.social", Secret: "App password", address: target.BlueskyAddress},
+		Flag: "handle", Example: "@name.bsky.social", Page: "https://bsky.app/settings/app-passwords", Secret: "App password", address: target.BlueskyAddress},
 	{ID: Mastodon, Name: "Mastodon", Hint: text.New("An account of any server, with an access token"),
 		Flag: "url", Example: "https://mastodon.social", Secret: "Access token", address: target.MastodonAddress},
 	{ID: Discord, Name: "Discord", Hint: text.New("A channel of a server, with a webhook"),

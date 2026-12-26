@@ -5,7 +5,6 @@ package service
 import (
 	"context"
 	"errors"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -37,15 +36,6 @@ type Service struct {
 
 // ---------- connections ----------
 
-var validName = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,39}$`)
-
-func checkName(name string) error {
-	if !validName.MatchString(name) {
-		return text.Errorf("a name has up to 40 characters: a-z, 0-9, - and _")
-	}
-	return nil
-}
-
 // Connection gives a clear error for one that does not exist.
 func (s *Service) Connection(ctx context.Context, name string) (store.Connection, error) {
 	c, err := s.Store.Connection(ctx, name)
@@ -55,24 +45,34 @@ func (s *Service) Connection(ctx context.Context, name string) (store.Connection
 	return c, err
 }
 
-// NewConnection checks everything but the credential, so nobody types it in vain.
+// NewConnection checks everything but the credential, so nobody types it in vain. Without a name it takes one
+// from the address.
 func (s *Service) NewConnection(ctx context.Context, kind, name, address string) (store.Connection, error) {
 	c := store.Connection{Kind: kind, Name: strings.TrimSpace(name), Address: strings.TrimSpace(address)}
-	if err := checkName(c.Name); err != nil {
-		return c, err
-	}
 	k, err := KindOf(kind)
 	if err != nil {
 		return c, err
 	}
+	if c.Name != "" {
+		if err := checkName(c.Name); err != nil {
+			return c, in("name", err)
+		}
+	}
+	if k.Flag == "url" && c.Address != "" && !strings.Contains(c.Address, "://") {
+		c.Address = "https://" + c.Address
+	}
 	address, err = k.address(c.Address)
 	if err != nil {
-		return c, err // with the address as it was written
+		return c, in("address", err) // with the address as it was written
 	}
 	c.Address = address
+	if c.Name == "" {
+		c.Name, err = free(shortName(k, address), func(n string) error { _, err := s.Store.Connection(ctx, n); return err })
+		return c, err
+	}
 	if _, err := s.Store.Connection(ctx, c.Name); !errors.Is(err, store.ErrNotFound) {
 		if err == nil {
-			err = store.ErrExists
+			err = in("name", store.ErrExists)
 		}
 		return c, err
 	}
@@ -109,6 +109,12 @@ func (s *Service) AddConnection(ctx context.Context, c store.Connection, secret 
 		return text.Message{}, err
 	}
 	found, err := s.check(ctx, c, secret)
+	// Somebody wrote the address of the page, or an old one of the feed.
+	var other *source.OtherAddress
+	if errors.As(err, &other) && other.Same {
+		c.Address = other.URL
+		found, err = s.check(ctx, c, secret)
+	}
 	if err != nil {
 		return found, text.Errorf("nothing was saved: %s", err)
 	}
@@ -180,10 +186,6 @@ func FormOf(r store.Recipe) RecipeForm {
 	return f
 }
 
-func Split(list string) []string {
-	return strings.FieldsFunc(list, func(r rune) bool { return r == ',' || r == ' ' || r == '\n' || r == '\r' })
-}
-
 // sample stands for any item when a template is checked before there is one.
 var sample = source.Item{Title: "Title", URL: "https://example.com/post/", Excerpt: "Excerpt",
 	Authors: []source.Term{{Slug: "author", Name: "Author"}}, Tags: []source.Term{{Slug: "tag", Name: "Tag"}}}
@@ -191,15 +193,15 @@ var sample = source.Item{Title: "Title", URL: "https://example.com/post/", Excer
 // Recipe checks a form and turns it into a recipe.
 func (s *Service) Recipe(ctx context.Context, f RecipeForm) (store.Recipe, error) {
 	r := store.Recipe{Name: strings.TrimSpace(f.Name), Delay: f.Delay, DryRun: f.DryRun, Since: time.Now(),
-		Filter: recipe.Filter{Tags: Split(f.Tags), ExcludeTags: Split(f.ExcludeTags), Authors: Split(f.Authors)}}
+		Filter: recipe.Filter{Tags: slugs(f.Tags), ExcludeTags: slugs(f.ExcludeTags), Authors: slugs(f.Authors)}}
 	if err := checkName(r.Name); err != nil {
-		return r, err
+		return r, in("name", err)
 	}
 	if r.Delay < 0 || r.Delay > MaxDelay {
-		return r, text.Errorf("the margin must be between 0 and 24 hours")
+		return r, in("delay", text.Errorf("the margin must be between 0 and 24 hours"))
 	}
 	if f.From == "" || len(f.To) == 0 {
-		return r, text.Errorf("a recipe needs a source and at least one target")
+		return r, in("to", text.Errorf("a recipe needs a source and at least one target"))
 	}
 	from, err := s.Connection(ctx, f.From)
 	if err != nil {
@@ -223,10 +225,10 @@ func (s *Service) Recipe(ctx context.Context, f RecipeForm) (store.Recipe, error
 			tpl = recipe.Template(written)
 		}
 		if err := tpl.Validate(); err != nil {
-			return r, text.Errorf("%s: %s", name, err)
+			return r, in("template:"+name, text.Errorf("%s: %s", name, err))
 		}
 		if _, err := tgt.Render(sample, tpl); err != nil {
-			return r, text.Errorf("%s: %s", name, err)
+			return r, in("template:"+name, text.Errorf("%s: %s", name, err))
 		}
 		r.Targets = append(r.Targets, store.RecipeTarget{ID: c.ID, Name: c.Name, Template: tpl})
 	}

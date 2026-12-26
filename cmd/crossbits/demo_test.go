@@ -20,6 +20,14 @@ func TestDemo(t *testing.T) {
 	}
 	t.Setenv("CROSSBITS_PANEL", address)
 	w := newWorldNow(t)
+	if os.Getenv("CROSSBITS_DEMO_EMPTY") != "" { // to walk the first steps
+		w.publish()
+		w.run("", "connection", "remove", "blog")
+		w.run("", "connection", "remove", "channel")
+		w.serve()
+		t.Logf("blog: %s, with the key %s. Any chat works with the token %s", w.srv.URL, ghostKey, token)
+		w.links(address)
+	}
 	post := func(title, excerpt string) {
 		w.publish()
 		w.mu.Lock()
@@ -53,9 +61,14 @@ func TestDemo(t *testing.T) {
 	post("SceneBits: una comunidad en español para los que construís", "Un sitio para enseñar lo que hacéis, preguntar y encontrar gente con las mismas ganas de trastear.")
 	w.run("", "deliver", "blog-to-channel", "--latest")
 	w.wait("one waiting", w.state("pending"))
+	w.links(address)
+}
+
+// links prints a new way in before the last one is too old, until somebody stops the test.
+func (w *world) links(address string) {
 	for {
 		link := strings.Fields(w.run("", "login"))[0]
-		t.Log("panel: " + strings.Replace(link, ":8790", address, 1))
+		w.t.Log("panel: " + strings.Replace(link, ":8790", address, 1))
 		time.Sleep(4 * time.Minute)
 	}
 }

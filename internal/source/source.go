@@ -26,6 +26,15 @@ type NotListed struct{ Oldest time.Time }
 func (e *NotListed) Error() string         { return e.Message().String() }
 func (e *NotListed) Message() text.Message { return text.New("the feed does not show it") }
 
+// OtherAddress means the feed is somewhere else: it moved, or what was written is the page that announces it.
+type OtherAddress struct {
+	URL  string
+	Same bool // on the same site, so it can be used without asking
+	error
+}
+
+func (e *OtherAddress) Unwrap() error { return e.error }
+
 type Term struct {
 	Slug string
 	Name string

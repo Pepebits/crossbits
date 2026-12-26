@@ -1,5 +1,34 @@
 {{define "when"}}<time datetime="{{iso .}}">{{utc .}}</time>{{end}}
 
+{{define "away"}}{{icon "away"}}<span class="sr-only"> ({{t "opens in another tab"}})</span>{{end}}
+
+{{/* A text to take somewhere else: .ID, .Label and .Text. */}}
+{{define "copy"}}<div class="field"><div class="row spread"><strong>{{.Label}}</strong><button type="button" class="button small scripted" data-copy="{{.ID}}"><span>{{t "Copy"}}</span><span class="sr-only"> {{.Label}}</span></button></div>
+<pre class="copy" id="{{.ID}}">{{.Text}}</pre></div>{{end}}
+
+{{define "field-error"}}<p class="field-error" id="{{.ID}}-error">{{icon "bad"}}<span>{{.Text}}</span></p>{{end}}
+
+{{/* An error that is not of one field. It takes the focus, so it is read when the page opens. */}}
+{{define "form-error"}}<div class="note bad" role="alert" tabindex="-1" autofocus><p>{{.}}</p></div>{{end}}
+
+{{/* How to get the credential of a kind. */}}
+{{define "help"}}<ol class="help">
+  {{if eq .ID "ghost"}}<li>{{t "In Ghost, open Settings, Integrations and add a custom integration."}}</li><li>{{t "Copy its Content API key. The Admin API key is not needed and is not accepted."}}</li>
+  {{else if eq .ID "rss"}}<li>{{t "Write the address of the page or of its feed, RSS or Atom."}}</li><li>{{t "If it is the page, CrossBits looks for its feed."}}</li>
+  {{else if eq .ID "webhook-in"}}<li>{{t "Write the site of the program. Only links to that site are accepted."}}</li><li>{{t "CrossBits then gives you an address and a secret to put in the other program."}}</li>
+  {{else if eq .ID "webhook-out"}}<li>{{t "Write the address that waits for the message. It has to be public and with HTTPS."}}</li><li>{{t "CrossBits then gives you a secret to check that the messages are its own."}}</li>
+  {{else if eq .ID "telegram"}}<li>{{t "In Telegram, ask @BotFather for a bot with /newbot. Better one only for CrossBits."}}</li><li>{{t "Add the bot to the channel as an administrator, only with the permission to post messages."}}</li>
+  {{else if eq .ID "bluesky"}}<li>{{t "In Bluesky, open Settings, Privacy and security, App passwords and add one for CrossBits."}}</li><li>{{t "Do not give it access to your direct messages. The password of the account is not accepted."}}</li>
+  {{else if eq .ID "mastodon"}}<li>{{t "On your server, open Preferences, Development and add a new application."}}</li><li>{{t "Leave only the permissions profile and write:statuses. Save it, open it and copy its access token."}}</li>
+  {{else if eq .ID "discord"}}<li>{{t "In Discord, open the settings of the channel, Integrations, Webhooks and make one for CrossBits."}}</li><li>{{t "Copy its URL. Whoever has it can write in the channel, so do not share it."}}</li>{{end}}
+  </ol>
+  {{with .Page}}<p><a class="roomy" href="{{.}}" rel="noreferrer" target="_blank">{{t "Open the page where it is made"}}{{template "away"}}</a></p>{{end}}{{end}}
+
+{{/* The dot is the page of a connection. The error of a credential has its own place, and it is never sent back. */}}
+{{define "secret"}}<div class="field"><label for="secret">{{if eq .Kind.ID "ghost"}}Content API key{{else if eq .Kind.ID "telegram"}}{{t "Token of the bot"}}{{else if eq .Kind.ID "bluesky"}}{{t "App password"}}{{else if eq .Kind.ID "mastodon"}}{{t "Access token"}}{{else}}{{t "URL of the webhook"}}{{end}}</label>
+  <div class="with-button"><input id="secret" name="secret" type="password" required autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"{{if eq .Field "secret"}} aria-invalid="true" aria-describedby="secret-error" autofocus{{else if .Error}} aria-describedby="secret-again"{{end}}><button type="button" class="button scripted" data-reveal="secret" aria-pressed="false">{{t "Show"}}<span class="sr-only"> {{t "what is written"}}</span></button></div>
+  {{if eq .Field "secret"}}{{template "field-error" (dict "ID" "secret" "Text" .Error)}}{{else if .Error}}<p class="hint" id="secret-again">{{t "Write it again: it is never sent back to the page."}}</p>{{end}}</div>{{end}}
+
 {{define "badge"}}<span class="badge {{.}}">{{state .}}</span>{{end}}
 
 {{/* What a person can do with a delivery. The dot is the delivery, on the summary. */}}

@@ -11,7 +11,7 @@ CrossBits watches a Ghost blog, an RSS or Atom feed, or whatever another program
 - **Publishes once.** The database allows one delivery per post and target. If the connection drops in the middle of a request, the delivery is *doubtful*: CrossBits tells you and does not repeat it.
 - **Stops by itself.** More than 3 posts in an hour pause the recipe, and nothing older than 48 hours is published. What the source had before the recipe does not count as new.
 - **Dry run.** A recipe can write in the log what it would publish, without publishing it.
-- **A panel in English and Spanish**, reached only through an SSH tunnel, without a password: connections, recipes with a live preview, what waits, the history and a general pause.
+- **A panel in English and Spanish**, reached only through an SSH tunnel, without a password: three guided steps to the first recipe, connections, recipes with a live preview, what waits, the history and a general pause. It works with the keyboard, a screen reader, a phone and without JavaScript.
 - **Encrypted credentials**, with AES-256-GCM and a key that is not in the database nor in its backups.
 
 ## Start

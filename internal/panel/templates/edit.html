@@ -1,0 +1,30 @@
+{{define "title"}}{{.Data.Existing.Name}}{{end}}
+{{define "content"}}
+{{with .Data}}
+<p class="service">{{logo .Kind.ID}}<strong>{{.Kind.Name}}</strong> <span class="muted">{{.Existing.Address}}</span></p>
+<form method="post" action="/connections/{{.Existing.ID}}/name" class="card form" autocomplete="off" aria-labelledby="name-title">
+  <h2 id="name-title">{{t "Name"}}</h2>
+  <div class="field"><label for="name">{{t "What you call it here"}}</label><input id="name" name="name" value="{{.Name}}" required maxlength="40" autocapitalize="none" autocorrect="off" {{if eq .Field "name"}}aria-invalid="true" aria-describedby="name-error" autofocus{{else if .Existing.HookURL}}aria-describedby="name-hint"{{end}}>
+  {{if eq .Field "name"}}{{template "field-error" (dict "ID" "name" "Text" .Error)}}{{end}}
+  {{if .Existing.HookURL}}<p class="hint" id="name-hint">{{t "Its address has the name: if you change it, change it in the other program too."}}</p>{{end}}</div>
+  <div class="row"><button class="button">{{t "Save the name"}}</button></div>
+</form>
+{{if .Kind.Secret}}<form method="post" action="/connections/{{.Existing.ID}}/secret" class="card form" autocomplete="off" aria-labelledby="secret-title">
+  <h2 id="secret-title">{{t "New credential"}}</h2>
+  {{template "help" .Kind}}
+  {{template "secret" .}}
+  <p class="hint">{{t "It is tested before it is saved, without publishing anything."}}</p>
+  <div class="row"><button class="button" data-busy="{{t "Testing…"}}">{{t "Test and save"}}</button></div>
+</form>
+{{else if .Kind.Generated}}<section class="card form" aria-labelledby="secret-title">
+  <h2 id="secret-title">{{t "Secret"}}</h2>
+  <p>{{t "If somebody else has seen it or you have lost it, make another one."}}</p>
+  <form method="post" action="/connections/{{.Existing.ID}}/secret" data-confirm="{{t "The old secret stops working at once."}}" data-yes="{{t "Make a new secret"}}"><button class="button">{{t "Make a new secret"}}</button></form>
+</section>{{end}}
+<section class="card form" aria-labelledby="remove-title"><h2 id="remove-title">{{t "Remove"}}</h2>
+{{if .Existing.Recipes}}<p>{{t "It cannot be removed while a recipe uses it:"}}</p><ul class="plain">{{range .Existing.Recipes}}<li><a href="/recipes/{{.ID}}">{{.Name}}</a></li>{{end}}</ul>
+{{else}}<p>{{if .Kind.Secret}}{{t "Its credential is deleted from here. What it published stays."}}{{else}}{{t "The history stays."}}{{end}}</p>
+<form method="post" action="/connections/{{.Existing.ID}}/remove" data-danger data-confirm="{{if .Kind.Secret}}{{t "Remove %s and its credential?" .Existing.Name}}{{else}}{{t "Remove %s?" .Existing.Name}}{{end}}" data-yes="{{t "Remove"}}"><button class="button danger">{{t "Remove"}}</button></form>{{end}}</section>
+<p><a class="button" href="/connections">{{t "Go back"}}</a></p>
+{{end}}
+{{end}}

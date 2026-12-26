@@ -3,8 +3,8 @@
 {{with .Data}}<div class="note bad" role="alert"><p>{{msg .}}</p></div>{{end}}
 <form method="post" action="/login" class="card" id="login">
   <p>{{t "There is no password. Ask the server for a link that works once:"}}</p>
-  <pre class="command"><code>docker exec crossbits crossbits login</code></pre>
-  <div class="field"><label for="code">{{t "Or paste here what goes after # in the link"}}</label>
+  {{template "copy" (dict "ID" "command" "Label" (t "Command") "Text" "docker exec crossbits crossbits login")}}
+  <div class="field"><label for="code">{{t "Or paste the link here"}}</label>
   <input id="code" name="code" type="password" required autocomplete="off" spellcheck="false"></div>
   <div class="row"><button class="button primary">{{t "Enter"}}</button></div>
 </form>

@@ -255,6 +255,7 @@ Cada fase termina con algo que se puede usar.
 **Fase 3. Genérico**
 - Hecho (26-12-2026): fuentes RSS y Atom, webhook de entrada y destino webhook firmado.
 - Falta: aprobación desde Telegram.
+- Hecho (26-12-2026): revisión del panel. Primeros pasos guiados, nombres automáticos, conexiones que se pueden renombrar, errores en su campo y accesibilidad comprobada con axe, teclado, alto contraste y sin JavaScript.
 - *Hecho cuando:* otro proyecto, por ejemplo TapBits o los lanzamientos de GitHub, lo usa sin tocar código.
 
 **Fase 4. Versión 1.0 pública**

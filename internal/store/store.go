@@ -242,6 +242,20 @@ func (s *Store) AddConnection(ctx context.Context, v *vault.Vault, c Connection,
 	})
 }
 
+func (s *Store) RenameConnection(ctx context.Context, id int64, name string) error {
+	return s.tx(ctx, func(tx *sql.Tx) error {
+		var taken int
+		if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM connections WHERE name = ? AND id != ?", name, id).Scan(&taken); err != nil {
+			return err
+		}
+		if taken > 0 {
+			return ErrExists
+		}
+		_, err := tx.ExecContext(ctx, "UPDATE connections SET name = ? WHERE id = ?", name, id)
+		return err
+	})
+}
+
 func (s *Store) SetSecret(ctx context.Context, v *vault.Vault, c Connection, secret vault.Secret) error {
 	_, err := s.db.ExecContext(ctx, "UPDATE connections SET secret = ?, updated_at = ? WHERE id = ?",
 		v.Seal(c.context(), secret), ms(time.Now()), c.ID)

@@ -48,6 +48,8 @@ type panel struct {
 type flash struct {
 	Message text.Message
 	Bad     bool
+	Link    string // what usually comes next
+	Do      text.Message
 }
 
 type cachedItem struct {
@@ -81,7 +83,8 @@ func New(s *service.Service, log *slog.Logger, version string) http.Handler {
 		"GET /connect":                  p.connect,
 		"GET /connect/{kind}":           p.connectionNew,
 		"POST /connect/{kind}":          p.connectionAdd,
-		"GET /connections/{id}/secret":  p.connectionSecret,
+		"GET /connections/{id}":         p.connectionEdit,
+		"POST /connections/{id}/name":   p.connectionRename,
 		"POST /connections/{id}/secret": p.connectionReplace,
 		"POST /connections/{id}/{do}":   p.connectionDo,
 		"POST /alerts":                  p.alerts,
@@ -216,7 +219,10 @@ func (p *panel) languageOf(r *http.Request) text.Lang {
 // back ends an action: it returns to a page and says there how it went. An error that a person can fix is
 // shown. Any other one goes on to handle.
 func (p *panel) back(r *request, to string, done text.Message, err error) error {
-	f := flash{Message: done}
+	return p.backWith(r, to, flash{Message: done}, err)
+}
+
+func (p *panel) backWith(r *request, to string, f flash, err error) error {
 	if err != nil {
 		var known *text.Error
 		var network *safehttp.Error
@@ -251,7 +257,9 @@ func (p *panel) loginPage(r *request) error {
 }
 
 func (p *panel) login(r *request) error {
-	value, ok, err := p.Login(r.ctx, strings.TrimSpace(r.PostFormValue("code")))
+	code := strings.TrimSpace(r.PostFormValue("code"))
+	code = code[strings.LastIndexByte(code, '#')+1:] // somebody pastes the whole link
+	value, ok, err := p.Login(r.ctx, code)
 	if err != nil {
 		return err
 	}

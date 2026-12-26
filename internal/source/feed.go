@@ -201,7 +201,7 @@ func (f *Feed) read(ctx context.Context) ([]Item, error) {
 	}
 	if res.Status >= 300 && res.Status < 400 {
 		if to := f.resolve(res.Header.Get("Location")); to != "" {
-			return nil, text.Errorf("the feed has moved: use %s", to)
+			return nil, f.other(to, text.Errorf("the feed has moved: use %s", to))
 		}
 	}
 	if res.Status != http.StatusOK {
@@ -213,7 +213,7 @@ func (f *Feed) read(ctx context.Context) ([]Item, error) {
 	err = d.Decode(&doc)
 	if root := strings.ToLower(doc.XMLName.Local); err != nil || root != "rss" && root != "rdf" && root != "feed" {
 		if to := f.discover(res.Body); to != "" && to != f.url {
-			return nil, text.Errorf("that is a page. Its feed is %s", to)
+			return nil, f.other(to, text.Errorf("that is a page. Its feed is %s", to))
 		}
 		return nil, text.Errorf("that is not an RSS or Atom feed")
 	}
@@ -230,6 +230,10 @@ func (f *Feed) read(ctx context.Context) ([]Item, error) {
 	}
 	slices.SortStableFunc(items, func(a, b Item) int { return b.PublishedAt.Compare(a.PublishedAt) })
 	return items[:min(len(items), feedMaxItems)], nil
+}
+
+func (f *Feed) other(to string, err error) error {
+	return &OtherAddress{URL: to, Same: site(to) == site(f.url), error: err}
 }
 
 func (f *Feed) resolve(link string) string {

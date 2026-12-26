@@ -1,24 +1,26 @@
 {{define "title"}}{{if .Data.Recipe}}{{.Data.Recipe.Name}}{{else}}{{t "New recipe"}}{{end}}{{end}}
 {{define "content"}}
 {{$recipe := .Data.Recipe}}
-{{with .Data.Error}}<div class="note bad" role="alert"><p>{{.}}</p></div>{{end}}
+{{$field := .Data.Field}}
+{{with .Data.Error}}{{if not (or (eq $field "delay") (eq $field "name"))}}{{template "form-error" .}}{{end}}{{end}}
 {{with $recipe}}
 {{if .Paused}}<div class="note warn"><p><strong>{{t "The recipe is paused"}}</strong>: {{msg .PauseReason}}.{{if $.Data.Pending}} {{t "%s deliveries wait." $.Data.Pending}}{{end}}</p>
 <form method="post" action="/recipes/{{.ID}}/resume" class="row">{{if $.Data.Pending}}<button class="button primary" name="pending" value="send">{{t "Resume and publish them"}}</button><button class="button" name="pending" value="discard">{{t "Resume and discard them"}}</button>{{else}}<button class="button primary">{{t "Resume"}}</button>{{end}}</form></div>{{end}}
 {{end}}
 <div class="columns">
 <form method="post" class="card form" id="recipe" data-preview="/preview">
-  <div class="field"><label for="name">{{t "Name"}}</label><input id="name" name="name" value="{{.Data.Form.Name}}" required maxlength="40" pattern="[a-z0-9][a-z0-9_\-]*" autocomplete="off" aria-describedby="name-hint"><p class="hint" id="name-hint">{{t "Lower case letters, numbers, - and _"}}</p></div>
   {{if $recipe}}<div class="fixed"><strong>{{t "What is new on"}}</strong><input type="hidden" name="from" value="{{.Data.Form.From}}">
   {{range .Data.Sources}}{{if eq .Name $.Data.Form.From}}<span class="service">{{logo .Kind}}{{.Name}} <span class="muted">{{.Address}}</span></span>{{end}}{{end}}<p class="hint">{{t "To read another source, make another recipe."}}</p></div>
   {{else}}<div class="field"><label for="from">{{t "What is new on"}}</label><select id="from" name="from">{{range .Data.Sources}}<option value="{{.Name}}"{{if eq .Name $.Data.Form.From}} selected{{end}}>{{.Name}} · {{.Address}}</option>{{end}}</select></div>{{end}}
   <fieldset><legend>{{t "Goes to"}}</legend>
   {{range $i, $t := .Data.Targets}}<div class="target"><label class="check"><input type="checkbox" name="to" value="{{.Name}}"{{if .Chosen}} checked{{end}}> <span class="service">{{logo .Kind}}{{.Name}} <span class="muted">{{.Address}}</span></span></label>
-  <div class="field"><label for="template-{{$i}}">{{t "Text for %s" .Name}}</label><textarea id="template-{{$i}}" name="template:{{.Name}}" rows="4" spellcheck="false">{{"\n"}}{{.Template}}</textarea><p class="hint">{{if eq .Kind "telegram"}}{{t "It takes the HTML of Telegram, such as <b> and <i>."}}{{else if eq .Kind "discord"}}{{t "It takes **bold** and *italic* text."}}{{else}}{{t "Only text, without formatting."}}{{end}}</p></div></div>{{end}}
-  <p class="hint">{{t "You can use"}} <code>{title}</code> <code>{url}</code> <code>{excerpt}</code> <code>{tags}</code> <code>{author}</code></p></fieldset>
-  <div class="field short"><label for="delay">{{t "Margin before it goes out, in minutes"}}</label><input id="delay" name="delay" type="number" min="0" max="1440" value="{{minutes .Data.Form.Delay}}" required inputmode="numeric" aria-describedby="delay-hint"><p class="hint" id="delay-hint">{{t "During the margin you can cancel it here, or correct it or remove it where it comes from."}}</p></div>
+  <details{{if .Custom}} open{{end}}><summary>{{t "Change its text"}}</summary><div class="field"><label for="template-{{$i}}">{{t "Text for %s" .Name}}</label><textarea id="template-{{$i}}" name="template:{{.Name}}" rows="4" spellcheck="false" aria-describedby="template-{{$i}}-hint"{{if eq $field (printf "template:%s" .Name)}} aria-invalid="true"{{end}}>{{"\n"}}{{.Template}}</textarea>
+  <p class="inserts" role="group" aria-label="{{t "Insert in the text"}}">{{template "insert" (dict "Code" "{title}" "Label" (t "Title"))}} {{template "insert" (dict "Code" "{url}" "Label" (t "Link"))}} {{template "insert" (dict "Code" "{excerpt}" "Label" (t "Excerpt"))}} {{template "insert" (dict "Code" "{tags}" "Label" (t "Tags"))}} {{template "insert" (dict "Code" "{author}" "Label" (t "Author"))}}</p>
+  <p class="hint" id="template-{{$i}}-hint">{{if eq .Kind "telegram"}}{{t "It takes the HTML of Telegram, such as <b> and <i>."}}{{else if eq .Kind "discord"}}{{t "It takes **bold** and *italic* text."}}{{else}}{{t "Only text, without formatting."}}{{end}}</p></div></details></div>{{end}}
+  </fieldset>
+  <div class="field short"><label for="delay">{{t "Margin before it goes out, in minutes"}}</label><input id="delay" name="delay" type="number" min="0" max="1440" value="{{minutes .Data.Form.Delay}}" required inputmode="numeric" aria-describedby="delay-hint{{if eq $field "delay"}} delay-error" aria-invalid="true" autofocus{{else}}"{{end}}>{{if eq $field "delay"}}{{template "field-error" (dict "ID" "delay" "Text" .Data.Error)}}{{end}}<p class="hint" id="delay-hint">{{t "During the margin you can cancel it here, or correct it or remove it where it comes from."}}</p></div>
   <details{{if or .Data.Form.Tags .Data.Form.ExcludeTags .Data.Form.Authors}} open{{end}}><summary>{{t "Only some posts"}}</summary>
-    <p class="hint">{{t "Write slugs, separated by commas. Changing this only counts for what is published from now on."}}</p>
+    <p class="hint">{{t "Write their names, separated by commas. Changing this only counts for what is published from now on."}}</p>
     <div class="field"><label for="tags">{{t "With any of these tags"}}</label><input id="tags" name="tags" value="{{.Data.Form.Tags}}" autocomplete="off"></div>
     <div class="field"><label for="exclude">{{t "Never with these tags"}}</label><input id="exclude" name="exclude_tags" value="{{.Data.Form.ExcludeTags}}" autocomplete="off"></div>
     <div class="field"><label for="authors">{{t "By any of these authors"}}</label><input id="authors" name="authors" value="{{.Data.Form.Authors}}" autocomplete="off"></div>
@@ -26,14 +28,16 @@
   <fieldset><legend>{{t "Mode"}}</legend>
     <label class="check"><input type="radio" name="mode" value="live"{{if not .Data.Form.DryRun}} checked{{end}}> <span>{{t "Live: it publishes by itself"}}</span></label>
     <label class="check"><input type="radio" name="mode" value="dry-run"{{if .Data.Form.DryRun}} checked{{end}}> <span>{{t "Dry run: it only notes what it would publish"}}</span></label></fieldset>
-  <div class="row"><button class="button primary">{{t "Save"}}</button><a class="button" href="/recipes">{{t "Go back"}}</a></div>
+  <div class="field"><label for="name">{{t "Name"}}{{if not $recipe}} <span class="optional">{{t "(optional)"}}</span>{{end}}</label><input id="name" name="name" value="{{.Data.Form.Name}}" maxlength="40" autocomplete="off" autocapitalize="none" autocorrect="off" aria-describedby="name-hint{{if eq $field "name"}} name-error" aria-invalid="true" autofocus{{else}}"{{end}}>
+  {{if eq $field "name"}}{{template "field-error" (dict "ID" "name" "Text" .Data.Error)}}{{end}}<p class="hint" id="name-hint">{{if $recipe}}{{t "To know it here."}}{{else}}{{t "To know it here. If you leave it empty, it takes one from what it joins."}}{{end}}</p></div>
+  <div class="row"><button class="button primary">{{if $recipe}}{{t "Save the changes"}}{{else}}{{t "Create the recipe"}}{{end}}</button><a class="button" href="/recipes">{{t "Go back"}}</a></div>
 </form>
-<div class="stack">
-<section class="card" aria-labelledby="preview-title"><h2 id="preview-title">{{t "This is how it looks"}}</h2><div id="preview" aria-live="polite">{{template "preview" (dict "Data" .Data.Preview)}}</div></section>
+<div class="stack beside">
+<section class="card" aria-labelledby="preview-title"><h2 id="preview-title">{{t "This is how it looks"}}</h2><div id="preview">{{template "preview" (dict "Data" .Data.Preview)}}</div></section>
 {{with $recipe}}<section class="card"><h2>{{t "More"}}</h2><div class="row">
 <form method="post" action="/recipes/{{.ID}}/deliver" data-confirm="{{t "The latest item goes to the targets of this recipe after its margin."}}" data-yes="{{t "Publish"}}"><button class="button">{{t "Publish the latest one"}}</button></form>
 {{if not .Paused}}<form method="post" action="/recipes/{{.ID}}/pause"><button class="button">{{t "Pause"}}</button></form>{{end}}
-<form method="post" action="/recipes/{{.ID}}/remove" data-confirm="{{t "Remove the recipe %s? What waits is cancelled. The history stays." .Name}}" data-yes="{{t "Remove"}}"><button class="button danger">{{t "Remove"}}</button></form></div></section>{{end}}
+<form method="post" action="/recipes/{{.ID}}/remove" data-danger data-confirm="{{t "Remove the recipe %s? What waits is cancelled. The history stays." .Name}}" data-yes="{{t "Remove"}}"><button class="button danger">{{t "Remove"}}</button></form></div></section>{{end}}
 </div>
 </div>
 {{end}}
@@ -43,5 +47,7 @@
 {{- $item := .Item}}
 {{- range .List}}<figure class="post"><figcaption class="service">{{logo .Kind}}{{.Address}} <span class="muted">{{t "%s of %s characters" .Length .Max}}</span></figcaption>
 <div class="bubble"><div class="body">{{safe .HTML}}</div>{{with $item}}<div class="linkcard"><strong>{{.Title}}</strong>{{with .Excerpt}}<p>{{.}}</p>{{end}}</div>{{end}}</div></figure>{{end}}
-{{- if $item}}<p class="hint">{{if $.Data.Empty}}{{t "Nothing has arrived yet, so this is an example."}}{{else}}{{t "It is the latest one of the source."}}{{end}} {{t "The card under the text is made by each network and may change a little."}}</p>{{end}}
+{{- if $item}}<p class="hint">{{if $.Data.Empty}}{{t "Nothing has arrived yet, so this is an example."}}{{else}}{{t "It is the latest one of the source."}}{{end}} {{t "The card under the text is made by each network and may change a little."}}</p>
+{{- if not $.Data.Empty}}{{with $item}}{{if or .Tags .Authors}}<dl class="hint">{{if .Tags}}<dt>{{t "Tags"}}</dt><dd>{{range $i, $x := .Tags}}{{if $i}}, {{end}}{{.Name}}{{end}}</dd>{{end}}{{if .Authors}}<dt>{{t "Author"}}</dt><dd>{{range $i, $x := .Authors}}{{if $i}}, {{end}}{{.Name}}{{end}}</dd>{{end}}</dl>{{end}}{{end}}{{end}}{{end}}
 {{- end}}{{end}}
+{{define "insert"}}<span class="insert"><code data-insert="{{.Code}}">{{.Code}}</code> {{.Label}}</span>{{end}}

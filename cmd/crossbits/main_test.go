@@ -137,6 +137,9 @@ func newWorldNow(t *testing.T) *world {
 		keep("mastodon", m.Status)
 		fmt.Fprintf(rw, `{"id":"1","url":"%s/@tecnonucleous/1"}`, w.srv.URL)
 	})
+	mux.HandleFunc("/page", func(rw http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(rw, `<html><link rel="alternate" type="application/rss+xml" href="/feed.xml">`)
+	})
 	mux.HandleFunc("/feed.xml", func(rw http.ResponseWriter, r *http.Request) {
 		w.mu.Lock()
 		defer w.mu.Unlock()
@@ -524,7 +527,7 @@ func TestAnyProgramCanBeTheSourceOrTheTarget(t *testing.T) {
 	address := l.Addr().String()
 	l.Close()
 	t.Setenv("CROSSBITS_HOOKS", address)
-	w.run("", "connection", "add", "rss", "feed", "--url", w.srv.URL+"/feed.xml")
+	w.run("", "connection", "add", "rss", "feed", "--url", w.srv.URL+"/page")
 	out := w.run("", "connection", "add", "webhook-in", "shop", "--url", "https://shop.test")
 	secret := strings.Fields(out[strings.Index(out, "whsec_"):])[0]
 	if !strings.Contains(out, "http://hooks.test/in/shop") {

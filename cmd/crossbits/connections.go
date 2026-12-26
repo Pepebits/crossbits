@@ -64,7 +64,10 @@ func (a *app) connection(ctx context.Context, args []string) error {
 		if err := a.store.RemoveConnection(ctx, c.ID); err != nil {
 			return err
 		}
-		fmt.Fprintln(a.out, "Removed. Its credential is still valid: revoke it where you made it.")
+		fmt.Fprintln(a.out, "Removed.")
+		if k, err := service.KindOf(c.Kind); err == nil && k.Secret != "" {
+			fmt.Fprintln(a.out, "Its credential is still valid: revoke it where you made it.")
+		}
 		return nil
 	}
 	return errUsage
